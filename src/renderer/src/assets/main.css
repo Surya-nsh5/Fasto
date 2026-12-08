@@ -1,0 +1,430 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/Manrope-Variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Roboto Mono';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('./fonts/RobotoMono-Variable.woff2') format('woff2');
+}
+
+/*
+ * FASTO design system v4.
+ * Calm, desktop-native surfaces with one restrained gold accent. Both themes
+ * are designed independently: the light one is not an inversion of the dark one.
+ */
+:root {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --sidebar-bg: #ffffff;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #f0f2f5;
+  --input-bg: #ffffff;
+  --track-bg: #e8e9ec;
+
+  --text: #1a1b1e;
+  --text-secondary: #5c5f66;
+  /* Slightly deeper than the reference muted grey: still quiet, still AA. */
+  --text-tertiary: #6f737b;
+
+  --border: #e4e5e8;
+  --border-subtle: #eef0f2;
+  --border-strong: #c7c9ce;
+  --footer-border: #e4e5e8;
+
+  --icon-muted: #c7c9ce;
+  --icon-muted-strong: #aeb1b7;
+  --scrollbar-thumb: #cfd1d6;
+
+  --checkbox-shadow: rgba(32, 36, 43, 0.16);
+  --checkbox-inset-shadow: rgba(32, 36, 43, 0.05);
+
+  --hero-bg: linear-gradient(180deg, #ffffff 0%, #f2f3f5 100%);
+  --hero-border: #e4e5e8;
+
+  /* Network + brand palette, tuned for a white ground. */
+  --color-wifi: #21865c;
+  --color-wifi-bg: #e4f4ec;
+  --color-wifi-border: #b7decb;
+  --color-wifi-text: #106844;
+  --color-wifi-onsolid: #ffffff;
+
+  --color-usb: #a87419;
+  --color-usb-bg: #f8f0df;
+  --color-usb-border: #e8d6ae;
+  --color-usb-text: #815813;
+  --color-usb-onsolid: #fffaf0;
+
+  --color-ethernet: #4f64a5;
+  --color-ethernet-bg: #edf0f8;
+  --color-ethernet-border: #cbd3ed;
+  --color-ethernet-text: #374984;
+  --color-ethernet-onsolid: #ffffff;
+
+  --color-neutral: #6b7280;
+  --color-neutral-bg: #f3f4f6;
+  --color-neutral-border: #e5e7eb;
+  --color-neutral-text: #4b5563;
+  --color-neutral-onsolid: #ffffff;
+
+  --swatch-teal: #21865c;
+  --swatch-teal-onsolid: #ffffff;
+  --swatch-amber: #a87419;
+  --swatch-amber-onsolid: #fffaf0;
+  --swatch-steel: #4f64a5;
+  --swatch-steel-onsolid: #ffffff;
+  --swatch-rose: #b5525a;
+  --swatch-rose-onsolid: #ffffff;
+  --swatch-violet: #6c5ac4;
+  --swatch-violet-onsolid: #ffffff;
+  --swatch-lime: #5b8a1e;
+  --swatch-lime-onsolid: #ffffff;
+  --swatch-cyan: #0e7d93;
+  --swatch-cyan-onsolid: #ffffff;
+  --swatch-coral: #c4572a;
+  --swatch-coral-onsolid: #ffffff;
+
+  --color-accent: #1a1b1e;
+  --color-accent-onsolid: #ffffff;
+  --color-success: #21865c;
+  --color-warning: #a87419;
+
+  --color-danger: #c44848;
+  --color-danger-bg: #fbeeee;
+  --color-danger-border: #eccaca;
+
+  --node-accent: #4a4d54;
+
+  /* Graph ink: monochrome in dark, a soft lime wash in light. */
+  --chart-fill-1: #d9f99d;
+  --chart-fill-2: #e9fcc8;
+  --chart-fill-3: #f4fde4;
+  --chart-line: #1a1b1e;
+  --chart-grid: rgba(26, 27, 30, 0.14);
+  --chart-average: rgba(26, 27, 30, 0.5);
+
+  /* Transfer-map ink: lime steps instead of white in the light theme. */
+  --map-1: #6f9a2e;
+  --map-2: #8fb53b;
+  --map-3: #b4d265;
+  --map-4: #d2e79b;
+
+  /* One accent family, used sparingly. */
+  --gold: #26272b;
+  --gold-bright: #0d0e10;
+  --gold-dim: #5a5d64;
+  --gold-bg: rgba(20, 22, 26, 0.05);
+  --gold-border: rgba(20, 22, 26, 0.14);
+  --glass: rgba(255, 255, 255, 0.8);
+  --glass-border: rgba(32, 36, 43, 0.06);
+  --panel-shadow: 0 18px 44px -24px rgba(28, 36, 48, 0.18);
+
+  --radius: 8px;
+}
+
+@theme inline {
+  --font-sans: 'Manrope', -apple-system, 'SF Pro Text', 'Helvetica Neue', Helvetica, sans-serif;
+  --font-mono: 'Roboto Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--bg-secondary);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--bg-secondary);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-accent-onsolid);
+  --color-secondary: var(--bg-tertiary);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--track-bg);
+  --color-muted-foreground: var(--text-tertiary);
+  --color-destructive: var(--color-danger);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--color-accent);
+  --color-gold: var(--gold);
+  --color-gold-bright: var(--gold-bright);
+  --color-gold-dim: var(--gold-dim);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --bg: #0f1012;
+    --sidebar-bg: #131417;
+    --bg-secondary: #17181c;
+    --bg-tertiary: #1e2025;
+    --input-bg: #17181c;
+    --track-bg: #26282d;
+
+    --text: #f2f2f3;
+    --text-secondary: #b0b2b7;
+    --text-tertiary: #85888f;
+
+    --border: #2b2d33;
+    --border-subtle: #222429;
+    --border-strong: #3a3d44;
+    --footer-border: #2b2d33;
+
+    --icon-muted: #3a3d44;
+    --icon-muted-strong: #4a4d54;
+    --scrollbar-thumb: #35373d;
+
+    --checkbox-shadow: rgba(0, 0, 0, 0.5);
+    --checkbox-inset-shadow: rgba(0, 0, 0, 0.35);
+
+    --hero-bg: linear-gradient(180deg, #1a1b1f 0%, #141519 100%);
+    --hero-border: #2b2d33;
+
+    --color-wifi: #45b883;
+    --color-wifi-bg: #16281f;
+    --color-wifi-border: #2a4a3b;
+    --color-wifi-text: #7fd3ac;
+    --color-wifi-onsolid: #08130e;
+
+    --color-usb: #e2ae54;
+    --color-usb-bg: #2c2416;
+    --color-usb-border: #4c3f24;
+    --color-usb-text: #ebc98d;
+    --color-usb-onsolid: #1a1408;
+
+    --color-ethernet: #7e93bd;
+    --color-ethernet-bg: #1d2430;
+    --color-ethernet-border: #35415a;
+    --color-ethernet-text: #a7b8db;
+    --color-ethernet-onsolid: #121826;
+
+    --color-neutral: #8d939d;
+    --color-neutral-bg: #1b2028;
+    --color-neutral-border: #333b46;
+    --color-neutral-text: #a0a6b0;
+    --color-neutral-onsolid: #101318;
+
+    --swatch-teal: #45b883;
+    --swatch-teal-onsolid: #08130e;
+    --swatch-amber: #e2ae54;
+    --swatch-amber-onsolid: #1a1408;
+    --swatch-steel: #7e93bd;
+    --swatch-steel-onsolid: #121826;
+    --swatch-rose: #e08a8d;
+    --swatch-rose-onsolid: #210f10;
+    --swatch-violet: #a99bdb;
+    --swatch-violet-onsolid: #17131f;
+    --swatch-lime: #a9c46b;
+    --swatch-lime-onsolid: #161f0d;
+    --swatch-cyan: #6fc3d2;
+    --swatch-cyan-onsolid: #0d1a1e;
+    --swatch-coral: #e09a6f;
+    --swatch-coral-onsolid: #241209;
+
+    --color-accent: #f2f2f3;
+    --color-accent-onsolid: #111214;
+    --color-success: #5bc98d;
+    --color-warning: #e3b45b;
+
+    --color-danger: #e57272;
+    --color-danger-bg: #2a1719;
+    --color-danger-border: #4c2a2e;
+
+    --node-accent: #f2f2f3;
+
+    /* Graph ink: white on charcoal; the light theme swaps in its lime wash. */
+    --chart-fill-1: rgba(242, 242, 243, 0.4);
+    --chart-fill-2: rgba(242, 242, 243, 0.24);
+    --chart-fill-3: rgba(242, 242, 243, 0.13);
+    --chart-line: #f2f2f3;
+    --chart-grid: rgba(242, 242, 243, 0.14);
+    --chart-average: rgba(242, 242, 243, 0.5);
+
+    /* Transfer-map ink: white and greys on charcoal. */
+    --map-1: #f2f2f3;
+    --map-2: #c3c4c7;
+    --map-3: #94969a;
+    --map-4: #6b6d71;
+
+    --gold: #e6e6e7;
+    --gold-bright: #ffffff;
+    --gold-dim: #a9abaf;
+    --gold-bg: rgba(255, 255, 255, 0.07);
+    --gold-border: rgba(255, 255, 255, 0.16);
+    --glass: rgba(27, 32, 40, 0.78);
+    --glass-border: rgba(240, 241, 243, 0.06);
+    --panel-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* Layered, not plain global CSS, so Tailwind utility classes still win over these resets. */
+@layer base {
+  input,
+  [contenteditable] {
+    user-select: text;
+  }
+
+  button {
+    font: inherit;
+  }
+
+  /* A desktop app: controls keep the arrow, as native ones do; no pointing hand anywhere. */
+  a,
+  button,
+  [role='button'],
+  [role='menuitem'] {
+    cursor: default;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--gold) 30%, transparent);
+    color: var(--text);
+  }
+
+  :focus-visible {
+    outline-color: var(--color-accent);
+  }
+
+  /* No core Tailwind utility for scrollbar pseudo-elements. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--border-strong);
+  }
+}
+
+@layer components {
+  /* The drag band of the frameless window. */
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  /* A hairline accent rule that fades out, used under section labels. */
+  .gold-rule {
+    background: linear-gradient(90deg, var(--gold-border), transparent 72%);
+    height: 1px;
+  }
+
+  /* Fine dotted texture for the About hero; costs one paint, no blur. */
+  .technical-grid {
+    background-image: radial-gradient(var(--border) 0.5px, transparent 0.5px);
+    background-size: 14px 14px;
+  }
+
+  .glass-panel {
+    background: var(--glass);
+    border: 0.5px solid var(--glass-border);
+    backdrop-filter: blur(14px) saturate(1.1);
+  }
+}
+
+/* Four whole periods of the combine diagram's "6 8" dashes, so each loop ends exactly where the
+   next begins: an offset that isn't a multiple of 14 makes the dashes hitch once a loop. */
+@keyframes fasto-dash {
+  to {
+    stroke-dashoffset: -56;
+  }
+}
+
+/* A network that just joined the download traces its path into the combine node, once, then
+   hands over to its dashes. Drawn on a separate path with pathLength 1, so the dash pattern here
+   doesn't fight the flowing one. Ends invisible: with reduced motion it simply doesn't show. */
+@keyframes fasto-draw-in {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  65% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* The combine node's ring swelling out once as a network joins. Ends invisible, like the above. */
+@keyframes fasto-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+/* "+12 MB/s" beside the total speed coming in. Ends visible, so with reduced motion it is just
+   there; how long it stays is up to the screen, not the animation. */
+@keyframes fasto-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fasto-glow {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes fasto-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
