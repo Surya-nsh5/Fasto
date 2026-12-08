@@ -1,0 +1,106 @@
+appId: com.fasto.app
+productName: FASTO
+copyright: Copyright © 2026 FASTO Author & Contributors
+afterPack: scripts/check-torrent-package.mjs
+directories:
+  buildResources: build
+files:
+  - '!**/*.map'
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!native/*'
+  - '!tests/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,CHANGELOG.md,README.md}'
+  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
+  - '!node_modules/koffi/{src,vendor,doc}/**'
+  - '!node_modules/koffi/build/koffi/!(linux_x64|linux_arm64|win32_x64|win32_arm64)/**'
+  - '!node_modules/node-datachannel/**'
+  - '!node_modules/webrtc-polyfill/**'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+asarUnpack:
+  - resources/**
+extraResources:
+  - from: LICENSE
+    to: LICENSE
+  - from: licenses
+    to: licenses
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+win:
+  executableName: fasto
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+    - target: portable
+      arch: [x64]
+portable:
+  artifactName: ${name}.${ext}
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+mac:
+  artifactName: ${name}-${version}-${arch}-mac.${ext}
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSDownloadsFolderUsageDescription: FASTO saves downloaded files and extracted archives to your chosen folders.
+    - CFBundleURLTypes:
+        - CFBundleURLName: Magnet link
+          CFBundleURLSchemes: [magnet]
+        - CFBundleURLName: FASTO
+          CFBundleURLSchemes: [fasto]
+      CFBundleDocumentTypes:
+        - CFBundleTypeName: Torrent
+          CFBundleTypeRole: Viewer
+          LSHandlerRank: Alternate
+          CFBundleTypeExtensions: [torrent]
+          LSItemContentTypes: [org.bittorrent.torrent]
+        - CFBundleTypeName: NZB
+          CFBundleTypeRole: Viewer
+          LSHandlerRank: Alternate
+          CFBundleTypeExtensions: [nzb]
+        - CFBundleTypeName: Archive
+          CFBundleTypeRole: Viewer
+          LSHandlerRank: Alternate
+          CFBundleTypeExtensions: [zip, 7z, rar, tar, gz, tgz, bz2, tbz2, xz, txz, zst, tzst]
+dmg:
+  artifactName: ${name}-${version}-${arch}.${ext}
+linux:
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: deb
+      arch: [x64, arm64]
+    - target: rpm
+      arch: [x64, arm64]
+    - target: tar.gz
+      arch: [x64, arm64]
+  artifactName: ${name}-${version}-${arch}.${ext}
+  maintainer: FASTO Contributors
+  category: Utility
+  mimeTypes:
+    [
+      x-scheme-handler/magnet,
+      application/x-bittorrent,
+      application/x-nzb,
+      x-scheme-handler/fasto,
+      application/zip,
+      application/x-7z-compressed,
+      application/x-rar-compressed,
+      application/x-tar,
+      application/gzip
+    ]
+appImage:
+  artifactName: ${name}-${version}-${arch}.${ext}
+deb:
+  artifactName: ${name}_${version}_${arch}.${ext}
+rpm:
+  artifactName: ${name}-${version}.${arch}.${ext}
+npmRebuild: false
