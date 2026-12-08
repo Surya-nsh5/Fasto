@@ -1,0 +1,14 @@
+out
+dist
+release
+licenses
+docs/sbom.cdx.json
+native/archive-core/target
+native/archive-core/src/archive/fixtures
+pnpm-lock.yaml
+LICENSE
+LICENSE.md
+tsconfig.json
+tsconfig.*.json
+test-results
+playwright-report

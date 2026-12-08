@@ -1,0 +1,85 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Build, packaging & release binaries
+out/
+dist/
+release/
+build/*.exe
+build/*.dmg
+build/*.AppImage
+build/*.deb
+build/*.rpm
+*.tsbuildinfo
+coverage/
+*.lcov
+
+# Rust intermediate build artifacts (compiled shared library staged to resources/native/)
+native/archive-core/target/
+
+# Application logs, local databases, partial downloads & temp workspaces
+*.log
+npm-debug.log*
+logs/
+*.sqlite
+*.sqlite3
+*.db
+*.fasto-dl
+*.fasto-part
+*.fasto-packing
+*.fasto-tail
+*.fasto-folders
+*.fasto-pack
+userData/
+tmp/
+temp/
+fasto-shots/
+
+# Environment variables, secrets, keys & signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.crt
+*.csr
+secrets.*
+credentials.*
+
+# Tool & test caches
+.eslintcache
+.prettiercache
+.vite/
+playwright-report/
+test-results/
+
+# Operating system metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*~
+
+# IDE & editor temporary files (keep recommended workspace extensions)
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.vs/
+*.suo
+*.user
+*.sln.docstates
+*.swp
+*.swo

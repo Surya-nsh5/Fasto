@@ -1,0 +1,36 @@
+# Normalize text to LF in the repository; keep platform line endings out of diffs.
+* text=auto eol=lf
+
+# Source and config are text.
+*.ts   text
+*.tsx  text
+*.mts  text
+*.js   text
+*.mjs  text
+*.json text
+*.md   text
+*.yml  text
+*.yaml text
+*.css  text
+*.html text
+*.rs   text
+*.toml text
+package-lock.json text
+
+# Binaries: never diff, never convert.
+*.png    binary
+*.ico    binary
+*.icns   binary
+*.woff2  binary
+*.dll    binary
+*.so     binary
+*.dylib  binary
+*.exe    binary
+*.7z     binary
+*.rar    binary
+*.zip    binary
+*.gz     binary
+*.xz     binary
+*.bz2    binary
+*.zst    binary
+*.par2   binary
