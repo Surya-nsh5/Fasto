@@ -230,6 +230,8 @@ struct InspectResult {
     state: &'static str,
     archive_size_bytes: u64,
     output_size_bytes: u64,
+    original_total_bytes: u64,
+    already_extracted_bytes: u64,
     entry_count: usize,
     encrypted: bool,
     is_split: bool,
@@ -274,14 +276,32 @@ fn inspect_impl(req: InspectRequest) -> Result<InspectResult> {
     )?;
 
     match state {
-        State::Fresh(job, out) => build_inspect(&job, &out, false, req.keep_archive, req.keep_free_bytes),
-        State::Resume(job, journal) => build_inspect(
-            &job,
-            &journal.output,
-            true,
-            journal.keep,
-            req.keep_free_bytes,
-        ),
+        State::Fresh(job, out) => {
+            let total = job.remaining_size();
+            build_inspect(
+                &job,
+                &out,
+                false,
+                req.keep_archive,
+                req.keep_free_bytes,
+                total,
+                0,
+            )
+        }
+        State::Resume(job, journal) => {
+            let remaining = job.remaining_size();
+            let orig_total = journal.total_size.max(remaining);
+            let done_bytes = orig_total.saturating_sub(remaining);
+            build_inspect(
+                &job,
+                &journal.output,
+                true,
+                journal.keep,
+                req.keep_free_bytes,
+                orig_total,
+                done_bytes,
+            )
+        }
         State::Orphan(journal) => {
             anyhow::bail!(
                 "archive {} was already extracted to {} and only cleanup remains",
@@ -298,6 +318,8 @@ fn build_inspect(
     resuming: bool,
     keep_archive: bool,
     keep_free_bytes: u64,
+    original_total_bytes: u64,
+    already_extracted_bytes: u64,
 ) -> Result<InspectResult> {
     if job.encrypted() {
         job.check_password()?;
@@ -334,6 +356,8 @@ fn build_inspect(
         state: if resuming { "resuming" } else { "fresh" },
         archive_size_bytes: job.storage.original_len(),
         output_size_bytes: job.remaining_size(),
+        original_total_bytes,
+        already_extracted_bytes,
         entry_count: entries.len(),
         encrypted: job.encrypted(),
         is_split: job.storage.parts().len() > 1,
@@ -467,6 +491,13 @@ fn default_existing_mode() -> String {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct CompletedEntryDto {
+    path: String,
+    size_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ExtractResult {
     status: &'static str,
     format: String,
@@ -474,9 +505,12 @@ struct ExtractResult {
     output_dir: String,
     processed_bytes: u64,
     total_bytes: u64,
+    resumed_from_bytes: u64,
     entry_count: usize,
     warning: Option<String>,
     damaged_count: usize,
+    completed_entries: Vec<CompletedEntryDto>,
+    remaining_entry_count: usize,
 }
 
 enum ExtractOutcome {
@@ -535,108 +569,125 @@ fn extract_impl(req: ExtractRequest, shared: Option<&SharedProgress>) -> Result<
         &reads,
     )?;
 
-    let (mut job, journal, total_bytes, entry_count, format_name) = match state {
-        State::Fresh(job, out) => {
-            if job.encrypted() {
-                job.check_password()?;
-            }
-            let total = job.remaining_size();
-            let entries = job.units.iter().map(|u| u.items.len()).sum();
-            let fmt = job.format_name.to_string();
-            let space = session::plan(&job, &out, false, req.keep_free_bytes, keep_archive)?;
-            if !space.fits {
-                anyhow::bail!(
-                    "not enough free space to extract (need {} bytes, {} bytes available)",
-                    space.needed.saturating_add(space.keep_free),
-                    space.free
-                );
-            }
-
-            let found = session::existing(&job, &out)?;
-            let replace_choices: Option<Choices> = if found.is_empty() {
-                None
-            } else {
-                match req.existing_mode.as_str() {
-                    "replace" => Some(Choices::default()),
-                    "skip" => Some(Choices {
-                        keep: found,
-                        both: Vec::new(),
-                    }),
-                    "rename" => Some(Choices {
-                        keep: Vec::new(),
-                        both: found,
-                    }),
-                    _ => {
-                        return Ok(ExtractOutcome::ExistingConflict(
-                            found
-                                .into_iter()
-                                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                                .collect(),
-                        ));
-                    }
+    let (mut job, journal, total_bytes, already_bytes, entry_count, format_name, output_for_recheck) =
+        match state {
+            State::Fresh(job, out) => {
+                if job.encrypted() {
+                    job.check_password()?;
                 }
-            };
-
-            if req.verify_first {
-                let stop = AtomicBool::new(false);
-                if let Some(sp) = shared {
-                    sp.stage_code.store(1, Ordering::Relaxed);
-                    sp.total_bytes.store(total, Ordering::Relaxed);
-                    sp.processed_bytes.store(0, Ordering::Relaxed);
+                let total = job.remaining_size();
+                let entries = job.units.iter().map(|u| u.items.len()).sum();
+                let fmt = job.format_name.to_string();
+                let space = session::plan(&job, &out, false, req.keep_free_bytes, keep_archive)?;
+                if !space.fits {
+                    anyhow::bail!(
+                        "not enough free space to extract (need {} bytes, {} bytes available)",
+                        space.needed.saturating_add(space.keep_free),
+                        space.free
+                    );
                 }
-                let on_verify = |n: u64| {
-                    if let Some(sp) = shared {
-                        sp.processed_bytes.fetch_add(n, Ordering::Relaxed);
-                        if sp.is_cancelled() {
-                            stop.store(true, Ordering::Relaxed);
+
+                let found = session::existing(&job, &out)?;
+                let replace_choices: Option<Choices> = if found.is_empty() {
+                    None
+                } else {
+                    match req.existing_mode.as_str() {
+                        "replace" => Some(Choices::default()),
+                        "skip" => Some(Choices {
+                            keep: found,
+                            both: Vec::new(),
+                        }),
+                        "rename" => Some(Choices {
+                            keep: Vec::new(),
+                            both: found,
+                        }),
+                        _ => {
+                            return Ok(ExtractOutcome::ExistingConflict(
+                                found
+                                    .into_iter()
+                                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                                    .collect(),
+                            ));
                         }
                     }
                 };
-                job.verify_cancellable(&on_verify, &stop)?;
-            }
 
-            let journal = session::begin(&job, &paths, out, keep_archive, replace_choices.as_ref())?;
-            (job, journal, total, entries, fmt)
-        }
-        State::Resume(job, journal) => {
-            if job.encrypted() {
-                job.check_password()?;
+                if req.verify_first {
+                    let stop = AtomicBool::new(false);
+                    if let Some(sp) = shared {
+                        sp.stage_code.store(1, Ordering::Relaxed);
+                        sp.total_bytes.store(total, Ordering::Relaxed);
+                        sp.processed_bytes.store(0, Ordering::Relaxed);
+                    }
+                    let on_verify = |n: u64| {
+                        if let Some(sp) = shared {
+                            sp.processed_bytes.fetch_add(n, Ordering::Relaxed);
+                            if sp.is_cancelled() {
+                                stop.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    };
+                    job.verify_cancellable(&on_verify, &stop)?;
+                }
+
+                let journal =
+                    session::begin(&job, &paths, out.clone(), keep_archive, replace_choices.as_ref())?;
+                (job, journal, total, 0u64, entries, fmt, out)
             }
-            let total = job.remaining_size();
-            let entries = job.units.iter().map(|u| u.items.len()).sum();
-            let fmt = job.format_name.to_string();
-            let space = session::plan(
-                &job,
-                &journal.output,
-                true,
-                req.keep_free_bytes,
-                journal.keep,
-            )?;
-            if !space.fits {
-                anyhow::bail!(
-                    "not enough free space to resume extraction (need {} bytes, {} bytes available)",
-                    space.needed.saturating_add(space.keep_free),
-                    space.free
-                );
+            State::Resume(job, journal) => {
+                if job.encrypted() {
+                    job.check_password()?;
+                }
+                let remaining = job.remaining_size();
+                let orig_total = journal.total_size.max(remaining);
+                let done_bytes = orig_total.saturating_sub(remaining);
+                let entries = job.units.iter().map(|u| u.items.len()).sum();
+                let fmt = job.format_name.to_string();
+                let space = session::plan(
+                    &job,
+                    &journal.output,
+                    true,
+                    req.keep_free_bytes,
+                    journal.keep,
+                )?;
+                if !space.fits {
+                    anyhow::bail!(
+                        "not enough free space to resume extraction (need {} bytes, {} bytes available)",
+                        space.needed.saturating_add(space.keep_free),
+                        space.free
+                    );
+                }
+                let out_copy = journal.output.clone();
+                (job, journal, orig_total, done_bytes, entries, fmt, out_copy)
             }
-            (job, journal, total, entries, fmt)
-        }
-        State::Orphan(mut journal) => {
-            let out = journal.output.clone();
-            let fin = crate::engine::finish_orphaned(&mut journal, &paths)?;
-            return Ok(ExtractOutcome::Done(ExtractResult {
-                status: "completed",
-                format: journal.format,
-                primary_path: clean_path(&primary),
-                output_dir: clean_path(&out),
-                processed_bytes: journal.total_size,
-                total_bytes: journal.total_size,
-                entry_count: 0,
-                warning: fin.notice(),
-                damaged_count: fin.damaged.len(),
-            }));
-        }
-    };
+            State::Orphan(mut journal) => {
+                let out = journal.output.clone();
+                let fin = crate::engine::finish_orphaned(&mut journal, &paths)?;
+                return Ok(ExtractOutcome::Done(ExtractResult {
+                    status: "completed",
+                    format: journal.format,
+                    primary_path: clean_path(&primary),
+                    output_dir: clean_path(&out),
+                    processed_bytes: journal.total_size,
+                    total_bytes: journal.total_size,
+                    resumed_from_bytes: journal.total_size,
+                    entry_count: 0,
+                    warning: fin.notice(),
+                    damaged_count: fin.damaged.len(),
+                    completed_entries: Vec::new(),
+                    remaining_entry_count: 0,
+                }));
+            }
+        };
+
+    let before_entries: Vec<(String, u64)> = job
+        .units
+        .iter()
+        .rev()
+        .flat_map(|u| u.items.iter())
+        .filter(|item| matches!(item.kind, Kind::File))
+        .map(|item| (item.path.to_string_lossy().replace('\\', "/"), item.size))
+        .collect();
 
     let mut journal = journal;
     if req.skip_damaged {
@@ -649,7 +700,7 @@ fn extract_impl(req: ExtractRequest, shared: Option<&SharedProgress>) -> Result<
     if let Some(sp) = shared {
         sp.stage_code.store(2, Ordering::Relaxed);
         sp.total_bytes.store(total_bytes, Ordering::Relaxed);
-        sp.processed_bytes.store(0, Ordering::Relaxed);
+        sp.processed_bytes.store(already_bytes, Ordering::Relaxed);
     }
 
     // Watch shared cancel flag in-line on every byte callback
@@ -705,17 +756,54 @@ fn extract_impl(req: ExtractRequest, shared: Option<&SharedProgress>) -> Result<
 
     let outcome = outcome?;
     match outcome {
-        Outcome::Paused => Ok(ExtractOutcome::Done(ExtractResult {
-            status: "paused",
-            format: format_name,
-            primary_path: clean_path(&primary),
-            output_dir: clean_path(&out_dir),
-            processed_bytes: processed_acc.load(Ordering::Relaxed),
-            total_bytes,
-            entry_count,
-            warning: None,
-            damaged_count: 0,
-        })),
+        Outcome::Paused => {
+            let mut committed_bytes = already_bytes
+                .saturating_add(processed_acc.load(Ordering::Relaxed))
+                .min(total_bytes);
+            let mut remaining_entry_count = entry_count;
+            let mut completed_entries = Vec::new();
+            if let Ok((_, recheck_paths)) = session::locate(&archive_path)
+                && let Ok(State::Resume(rem_job, rem_journal)) = session::open(
+                    &primary,
+                    &recheck_paths,
+                    Output::Named(output_for_recheck),
+                    only.as_deref(),
+                    false,
+                    req.password.as_deref(),
+                    &reads,
+                )
+            {
+                let rem_bytes = rem_job.remaining_size();
+                let rem_orig = rem_journal.total_size.max(rem_bytes).max(total_bytes);
+                committed_bytes = rem_orig.saturating_sub(rem_bytes);
+                remaining_entry_count = rem_job.units.iter().map(|u| u.items.len()).sum();
+                let remaining_set: std::collections::HashSet<String> = rem_job
+                    .units
+                    .iter()
+                    .flat_map(|u| u.items.iter())
+                    .map(|item| item.path.to_string_lossy().replace('\\', "/"))
+                    .collect();
+                completed_entries = before_entries
+                    .into_iter()
+                    .filter(|(p, _)| !remaining_set.contains(p))
+                    .map(|(path, size_bytes)| CompletedEntryDto { path, size_bytes })
+                    .collect();
+            }
+            Ok(ExtractOutcome::Done(ExtractResult {
+                status: "paused",
+                format: format_name,
+                primary_path: clean_path(&primary),
+                output_dir: clean_path(&out_dir),
+                processed_bytes: committed_bytes,
+                total_bytes,
+                resumed_from_bytes: already_bytes,
+                entry_count,
+                warning: None,
+                damaged_count: 0,
+                completed_entries,
+                remaining_entry_count,
+            }))
+        }
         Outcome::Finished(fin) => Ok(ExtractOutcome::Done(ExtractResult {
             status: "completed",
             format: format_name,
@@ -723,9 +811,15 @@ fn extract_impl(req: ExtractRequest, shared: Option<&SharedProgress>) -> Result<
             output_dir: clean_path(&out_dir),
             processed_bytes: total_bytes,
             total_bytes,
+            resumed_from_bytes: already_bytes,
             entry_count,
             warning: fin.notice(),
             damaged_count: fin.damaged.len(),
+            completed_entries: before_entries
+                .into_iter()
+                .map(|(path, size_bytes)| CompletedEntryDto { path, size_bytes })
+                .collect(),
+            remaining_entry_count: 0,
         })),
     }
 }
