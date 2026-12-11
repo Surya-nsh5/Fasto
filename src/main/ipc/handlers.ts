@@ -75,7 +75,15 @@ async function openNetworkSettings(): Promise<void> {
 
 const DESTINATION_CHECK_MS = 300
 
+function requirePathString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0 || value.includes('\0')) {
+    throw new Error(`Invalid ${label} path`)
+  }
+  return value
+}
+
 async function freeSpace(dir: string): Promise<number | null> {
+  if (typeof dir !== 'string' || dir.trim().length === 0 || dir.includes('\0')) return null
   try {
     const stats = await statfs(dir)
     return stats.bavail * stats.bsize
@@ -87,6 +95,7 @@ async function freeSpace(dir: string): Promise<number | null> {
 export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   manager: DownloadManager
   taskManager: TaskManager
+  networks: NetworkMonitor
 } {
   const networks = new NetworkMonitor(async (list) => {
     try {
@@ -102,7 +111,14 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   const manager = new DownloadManager(getWindow, networks)
   const archiveEngine = new ArchiveEngine()
   const taskManager = new TaskManager(getWindow, manager, archiveEngine)
-  manager.onStateChange = (state) => taskManager.onDownloadState(state)
+  const updateNetworkActivity = (): void => {
+    networks.setActive(manager.activeDownloadCount() > 0 || taskManager.activeArchiveCount() > 0)
+  }
+  manager.onStateChange = (state) => {
+    taskManager.onDownloadState(state)
+    updateNetworkActivity()
+  }
+  taskManager.onActiveChange = () => updateNetworkActivity()
 
   function handle<K extends keyof IpcContract>(
     channel: K,
@@ -249,8 +265,10 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   handle('chooseDestinationFolder', async (_event, defaultPath) => {
     const window = getWindow()
     if (!window) return null
+    const safeDefault =
+      typeof defaultPath === 'string' && !defaultPath.includes('\0') ? defaultPath : undefined
     const result = await dialog.showOpenDialog(window, {
-      defaultPath,
+      defaultPath: safeDefault,
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
@@ -419,15 +437,33 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   })
 
   // Archive & Unified Task Channels
-  handle('detectArchive', async (_event, filePath) => taskManager.detectArchive(filePath))
-  handle('inspectArchive', async (_event, archivePath, options) =>
-    taskManager.inspectArchive(archivePath, options)
+  handle('detectArchive', async (_event, filePath) =>
+    taskManager.detectArchive(requirePathString(filePath, 'archive'))
   )
-  handle('extractArchive', async (_event, options) => taskManager.enqueueExtract(options))
-  handle('createArchive', async (_event, options) => taskManager.enqueueCreate(options))
-  handle('testArchive', async (_event, options) => taskManager.enqueueTest(options))
+  handle('inspectArchive', async (_event, archivePath, options) =>
+    taskManager.inspectArchive(requirePathString(archivePath, 'archive'), options)
+  )
+  handle('extractArchive', async (_event, options) => {
+    requirePathString(options?.archivePath, 'archive')
+    requirePathString(options?.outputDir, 'destination')
+    return taskManager.enqueueExtract(options)
+  })
+  handle('createArchive', async (_event, options) => {
+    requirePathString(options?.outputPath, 'output archive')
+    if (!Array.isArray(options?.sourcePaths) || options.sourcePaths.length === 0) {
+      throw new Error('Select at least one source file or folder')
+    }
+    return taskManager.enqueueCreate(options)
+  })
+  handle('testArchive', async (_event, options) => {
+    requirePathString(options?.archivePath, 'archive')
+    return taskManager.enqueueTest(options)
+  })
   handle('restoreArchive', async (_event, archivePath, outputDir) =>
-    taskManager.restoreArchive(archivePath, outputDir)
+    taskManager.restoreArchive(
+      requirePathString(archivePath, 'archive'),
+      requirePathString(outputDir, 'destination')
+    )
   )
 
   handle('listTasks', async () => taskManager.listTasks())
@@ -437,9 +473,12 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   handle('resumeTask', async (_event, taskId, password) => taskManager.resumeTask(taskId, password))
   handle('cancelTask', async (_event, taskId) => taskManager.cancelTask(taskId))
   handle('retryTask', async (_event, taskId, password) => taskManager.retryTask(taskId, password))
-  handle('setTaskPriority', async (_event, taskId, priority) =>
-    taskManager.setTaskPriority(taskId, priority)
-  )
+  handle('setTaskPriority', async (_event, taskId, priority) => {
+    if (priority !== 1 && priority !== 2 && priority !== 3) {
+      throw new Error('Invalid task priority')
+    }
+    return taskManager.setTaskPriority(taskId, priority)
+  })
   handle('removeTask', async (_event, taskId, options) => taskManager.removeTask(taskId, options))
 
   handle('storageOverview', async () => getStorageOverview())
@@ -449,5 +488,5 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): {
   })
   handle('recentLogs', async (_event, limit) => getRecentLogs(limit))
 
-  return { manager, taskManager }
+  return { manager, taskManager, networks }
 }
