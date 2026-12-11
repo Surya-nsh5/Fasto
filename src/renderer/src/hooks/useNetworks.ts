@@ -26,6 +26,7 @@ export function useNetworkUsage(active: boolean, revision = 0): Record<string, n
     if (!active) return
     let disposed = false
     const load = (): void => {
+      if (document.visibilityState === 'hidden') return
       void window.fasto
         .networkUsage()
         .then((next) => !disposed && setUsage(next))

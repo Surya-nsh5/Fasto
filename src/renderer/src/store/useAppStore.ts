@@ -94,6 +94,7 @@ interface AppStore {
   setNetworkPreference: (id: string, patch: NetworkPreference) => void
   setThemeSource: (source: ThemeSource) => void
   receiveDownloadUpdate: (update: DownloadUpdate) => void
+  receiveDownloadsSnapshot: (updates: DownloadUpdate[]) => void
   receiveHistory: (history: FinishedDownload[]) => void
   forgetDownload: (id: string) => void
 
@@ -275,6 +276,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const download = applyDownloadUpdate(previous, update)
     if (!download || download === previous) return
     set({ downloads: { ...downloads, [download.id]: download } })
+  },
+
+  receiveDownloadsSnapshot: (updates) => {
+    const { downloads, history } = get()
+    const historyIds = new Set(history.map((entry) => entry.id))
+    let next: Record<string, DownloadState> | null = null
+    for (const update of updates) {
+      if (historyIds.has(update.state.id)) continue
+      const source = next ?? downloads
+      const previous = source[update.state.id] ?? null
+      const download = applyDownloadUpdate(previous, update)
+      if (download && download !== previous) {
+        if (!next) next = { ...downloads }
+        next[download.id] = download
+      }
+    }
+    if (next) set({ downloads: next })
   },
 
   receiveHistory: (history) => {

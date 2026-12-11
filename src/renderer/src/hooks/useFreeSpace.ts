@@ -21,6 +21,7 @@ export function useFreeSpace(dir: string | null | undefined): number | null {
 
     let disposed = false
     const check = (): void => {
+      if (document.visibilityState === 'hidden') return
       void window.fasto
         .freeSpace(dir)
         .then((bytes) => {

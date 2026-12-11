@@ -3,6 +3,7 @@ import { useAppStore } from '../store/useAppStore'
 
 export function useDownloadEvents(): void {
   const receiveDownloadUpdate = useAppStore((store) => store.receiveDownloadUpdate)
+  const receiveDownloadsSnapshot = useAppStore((store) => store.receiveDownloadsSnapshot)
   const receiveHistory = useAppStore((store) => store.receiveHistory)
   const receiveTaskUpdate = useAppStore((store) => store.receiveTaskUpdate)
   const receiveTasksSnapshot = useAppStore((store) => store.receiveTasksSnapshot)
@@ -11,6 +12,16 @@ export function useDownloadEvents(): void {
 
   useEffect(() => {
     let disposed = false
+    let lastStorageAt = 0
+    const refreshStorageThrottled = (force = false): void => {
+      if (disposed) return
+      if (!force && document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (!force && now - lastStorageAt < 5_000) return
+      lastStorageAt = now
+      void refreshStorageOverview()
+    }
+
     const loadHistory = (): void => {
       void window.fasto
         .listHistory()
@@ -44,16 +55,14 @@ export function useDownloadEvents(): void {
     })
 
     const onFocus = (): void => {
-      loadHistory()
-      loadTaskHistory()
-      void refreshStorageOverview()
+      refreshStorageThrottled(false)
     }
     window.addEventListener('focus', onFocus)
 
     void window.fasto
       .listDownloads()
       .then((snapshots) => {
-        if (!disposed) for (const snapshot of snapshots) receiveDownloadUpdate(snapshot)
+        if (!disposed && snapshots.length > 0) receiveDownloadsSnapshot(snapshots)
       })
       .catch(() => {})
 
@@ -66,11 +75,11 @@ export function useDownloadEvents(): void {
 
     loadHistory()
     loadTaskHistory()
-    void refreshStorageOverview()
+    refreshStorageThrottled(true)
 
     const storageInterval = setInterval(() => {
-      if (!disposed) void refreshStorageOverview()
-    }, 15_000)
+      refreshStorageThrottled(false)
+    }, 45_000)
 
     return () => {
       disposed = true
@@ -85,6 +94,7 @@ export function useDownloadEvents(): void {
     }
   }, [
     receiveDownloadUpdate,
+    receiveDownloadsSnapshot,
     receiveHistory,
     receiveTaskUpdate,
     receiveTasksSnapshot,
