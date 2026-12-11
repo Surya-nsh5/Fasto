@@ -447,6 +447,76 @@ async function main() {
     // Verify no leftover .fasto-dl files remain
     assert.equal(existsSync(join(dlDir, 'large.bin.fasto-dl')), false)
     assert.equal(existsSync(join(dlDir, 'slow.bin.fasto-dl')), false)
+
+    console.log('[7/7] Verifying ZIP pause, restart checkpoint persistence & resume...')
+    const batchSrc = join(workDir, 'batch-pack-src')
+    mkdirSync(batchSrc, { recursive: true })
+    const fileCount = 140
+    for (let i = 0; i < fileCount; i++) {
+      writeFileSync(
+        join(batchSrc, `part-${String(i).padStart(3, '0')}.bin`),
+        Buffer.alloc(256 * 1024, (i % 200) + 1)
+      )
+    }
+    const batchZip = join(workDir, 'batch-pause.zip')
+    const createId = await app.cdp.eval(`
+      window.fasto.createArchive({
+        sourcePaths: [${JSON.stringify(batchSrc)}],
+        outputPath: ${JSON.stringify(batchZip)},
+        compressionLevel: 1
+      })
+    `)
+    await waitFor(async () => {
+      const hist = await app.cdp.eval('window.fasto.listTaskHistory()')
+      return hist.find((t) => t.id === createId && t.status === 'completed')
+    }, 30_000)
+
+    const batchOut = join(workDir, 'batch-pause-out')
+    const pauseExtractId = await app.cdp.eval(`
+      window.fasto.extractArchive({
+        archivePath: ${JSON.stringify(batchZip)},
+        outputDir: ${JSON.stringify(batchOut)},
+        keepArchive: true
+      })
+    `)
+    await waitFor(async () => {
+      const tasks = await app.cdp.eval('window.fasto.listTasks()')
+      const t = tasks.find((x) => x.id === pauseExtractId)
+      return t && (t.status === 'running' || t.status === 'paused' || t.status === 'completed')
+    })
+    await app.cdp.eval(`window.fasto.pauseTask(${JSON.stringify(pauseExtractId)})`)
+    await waitFor(async () => {
+      const tasks = await app.cdp.eval('window.fasto.listTasks()')
+      const t = tasks.find((x) => x.id === pauseExtractId)
+      if (t && t.status === 'paused') return t
+      const hist = await app.cdp.eval('window.fasto.listTaskHistory()')
+      return hist.find((x) => x.id === pauseExtractId && x.status === 'completed')
+    }, 20_000)
+
+    const beforeRestartTask = (await app.cdp.eval('window.fasto.listTasks()')).find(
+      (x) => x.id === pauseExtractId
+    )
+    if (beforeRestartTask && beforeRestartTask.status === 'paused') {
+      assert.ok(beforeRestartTask.checkpointPath, 'Checkpoint path recorded on paused task')
+      assert.ok(existsSync(beforeRestartTask.checkpointPath), 'Checkpoint JSON written on disk')
+      app.cdp.close()
+      app.child.kill()
+      await new Promise((r) => setTimeout(r, 800))
+
+      app = await launchFasto(userDataDir, 19333)
+      const restoredTask = await waitFor(async () => {
+        const tasks = await app.cdp.eval('window.fasto.listTasks()')
+        return tasks.find((x) => x.id === pauseExtractId && x.status === 'paused')
+      })
+      assert.ok(restoredTask, 'Paused extraction should recover after restart')
+      await app.cdp.eval(`window.fasto.resumeTask(${JSON.stringify(pauseExtractId)})`)
+      await waitFor(async () => {
+        const hist = await app.cdp.eval('window.fasto.listTaskHistory()')
+        return hist.find((t) => t.id === pauseExtractId && t.status === 'completed')
+      }, 25_000)
+    }
+    assert.equal(existsSync(join(batchOut, 'part-000.bin')), true)
+    assert.equal(existsSync(join(batchOut, `part-${fileCount - 1}.bin`)), true)
     console.log('ALL FASTO ELECTRON E2E INTEGRATION CHECKS PASSED!')
   } catch (err) {
     console.error('INTEGRATION TEST ERROR:', err)
