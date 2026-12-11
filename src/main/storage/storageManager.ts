@@ -159,19 +159,29 @@ async function folderBytes(dir: string): Promise<number> {
   let total = 0
   try {
     const entries = await readdir(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        total += await folderBytes(full)
-      } else if (entry.isFile()) {
-        const st = await stat(full).catch(() => null)
-        if (st) total += st.size
-      }
+    const fileStats = entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => stat(join(dir, entry.name)).catch(() => null))
+    const subDirs = entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => folderBytes(join(dir, entry.name)))
+    const [stats, subSizes] = await Promise.all([Promise.all(fileStats), Promise.all(subDirs)])
+    for (const st of stats) {
+      if (st) total += st.size
     }
+    for (const sz of subSizes) total += sz
   } catch {
     // Missing or unreadable dir returns 0
   }
   return total
+}
+
+const OVERVIEW_CACHE_TTL_MS = 4000
+let overviewCache: { value: StorageOverview; at: number } | null = null
+let inFlightOverview: Promise<StorageOverview> | null = null
+
+export function invalidateStorageCache(): void {
+  overviewCache = null
 }
 
 export async function cleanupOrphanedTempWorkspaces(activeTaskIds: Set<string>): Promise<number> {
@@ -198,26 +208,41 @@ export async function cleanupOrphanedTempWorkspaces(activeTaskIds: Set<string>):
     logger.warn('storage', 'Failed cleaning orphaned temp workspaces', err)
   }
   if (freed > 0) {
+    invalidateStorageCache()
     logger.info('storage', `Cleaned ${freed} bytes of orphaned temp data`)
   }
   return freed
 }
 
 export async function getStorageOverview(): Promise<StorageOverview> {
-  const dirs = await resolveStorageDirs()
-  const [dlSpace, archSpace, tempSizeBytes, logSizeBytes] = await Promise.all([
-    getDriveSpace(dirs.downloadsDir),
-    getDriveSpace(dirs.archiveOutputDir),
-    folderBytes(dirs.tempDir),
-    folderBytes(dirs.logsDir)
-  ])
-  return {
-    ...dirs,
-    downloadsFreeBytes: dlSpace.freeBytes,
-    downloadsTotalBytes: dlSpace.totalBytes,
-    archiveFreeBytes: archSpace.freeBytes,
-    archiveTotalBytes: archSpace.totalBytes,
-    tempSizeBytes,
-    logSizeBytes
+  const now = Date.now()
+  if (overviewCache && now - overviewCache.at < OVERVIEW_CACHE_TTL_MS) {
+    return overviewCache.value
   }
+  if (inFlightOverview) return inFlightOverview
+
+  inFlightOverview = (async () => {
+    const dirs = await resolveStorageDirs()
+    const [dlSpace, archSpace, tempSizeBytes, logSizeBytes] = await Promise.all([
+      getDriveSpace(dirs.downloadsDir),
+      getDriveSpace(dirs.archiveOutputDir),
+      folderBytes(dirs.tempDir),
+      folderBytes(dirs.logsDir)
+    ])
+    const value: StorageOverview = {
+      ...dirs,
+      downloadsFreeBytes: dlSpace.freeBytes,
+      downloadsTotalBytes: dlSpace.totalBytes,
+      archiveFreeBytes: archSpace.freeBytes,
+      archiveTotalBytes: archSpace.totalBytes,
+      tempSizeBytes,
+      logSizeBytes
+    }
+    overviewCache = { value, at: Date.now() }
+    return value
+  })().finally(() => {
+    inFlightOverview = null
+  })
+
+  return inFlightOverview
 }
