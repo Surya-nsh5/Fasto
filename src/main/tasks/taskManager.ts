@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { mkdir, rm, stat } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { IpcChannels } from '../../shared/ipc-channels'
 import { describeError } from '../../shared/errors'
@@ -9,11 +9,13 @@ import {
   DEFAULT_ARCHIVE_KEEP_FREE,
   UNIFIED_TASKS_AT_ONCE,
   type AppSettings,
+  type ArchiveCompletedEntry,
   type ArchiveCreateOptions,
   type ArchiveCreateTask,
   type ArchiveDetectResult,
   type ArchiveExtractOptions,
   type ArchiveExtractTask,
+  type ArchiveExtractionCheckpoint,
   type ArchiveInspection,
   type ArchiveRestoreResult,
   type ArchiveTestOptions,
@@ -38,6 +40,7 @@ import { loadSettings } from '../settings'
 import {
   checkDiskSpace,
   cleanupOrphanedTempWorkspaces,
+  invalidateStorageCache,
   resolveStorageDirs,
   taskDbDir,
   validateDestinationPath
@@ -61,6 +64,26 @@ function archiveTasksPath(): string {
 
 function taskHistoryPath(): string {
   return join(taskDbDir(), 'tasks-history.json')
+}
+
+function extractionCheckpointsDir(): string {
+  return join(taskDbDir(), 'checkpoints')
+}
+
+function checkpointFilePath(taskId: string): string {
+  return join(extractionCheckpointsDir(), `${taskId}.json`)
+}
+
+function isInsideOutputDir(outputDir: string, entryRelPath: string): boolean {
+  const base = resolve(outputDir)
+  const target = resolve(base, entryRelPath)
+  const normBase = process.platform === 'win32' ? base.toLowerCase() : base
+  const normTarget = process.platform === 'win32' ? target.toLowerCase() : target
+  return (
+    normTarget === normBase ||
+    normTarget.startsWith(`${normBase}\\`) ||
+    normTarget.startsWith(`${normBase}/`)
+  )
 }
 
 function mapDownloadStatus(status: DownloadState['status']): TaskStatus {
@@ -135,6 +158,8 @@ export class TaskManager {
   private archiveOutputDir: string | undefined
 
   private persistChain: Promise<void> = Promise.resolve()
+
+  onActiveChange?: () => void
 
   constructor(
     getWindow: () => BrowserWindow | null,
@@ -410,6 +435,11 @@ export class TaskManager {
     const valid = await validateDestinationPath(outputDir)
     if (!valid.valid) throw new Error(valid.error || 'Invalid extraction destination.')
 
+    const sourceStat = await stat(options.archivePath).catch(() => null)
+    if (!sourceStat || !sourceStat.isFile()) {
+      throw new Error('Source archive file does not exist.')
+    }
+
     const id = randomUUID()
     const now = Date.now()
     if (options.password) this.archivePasswords.set(id, options.password)
@@ -431,9 +461,13 @@ export class TaskManager {
       selectedPaths: options.selectedPaths,
       hasPassword: Boolean(options.password),
       sourceDownloadId: options.sourceDownloadId,
-      parentTaskId: options.sourceDownloadId
+      parentTaskId: options.sourceDownloadId,
+      sourceArchiveSizeBytes: sourceStat.size,
+      sourceArchiveMtimeMs: Math.round(sourceStat.mtimeMs),
+      checkpointPath: checkpointFilePath(id)
     }
 
+    await this.writeExtractionCheckpoint(task, [])
     this.archiveTasks.set(id, task)
     this.pushTask(task)
     await this.persistArchiveTasks()
@@ -519,6 +553,7 @@ export class TaskManager {
     this.runningArchiveIds.add(task.id)
     this.pausedByUser.delete(task.id)
     this.cancelledByUser.delete(task.id)
+    this.onActiveChange?.()
 
     task.status = 'preparing'
     task.error = undefined
@@ -536,6 +571,8 @@ export class TaskManager {
     } finally {
       this.activeHandles.delete(task.id)
       this.runningArchiveIds.delete(task.id)
+      this.onActiveChange?.()
+      invalidateStorageCache()
       await this.persistArchiveTasks()
       this.pumpArchiveQueue()
     }
@@ -595,19 +632,40 @@ export class TaskManager {
       )
 
       if (res.status === 'paused' || this.pausedByUser.has(task.id)) {
+        const pausedPercent =
+          res.totalBytes > 0
+            ? Math.min(100, Math.round((res.processedBytes / res.totalBytes) * 1000) / 10)
+            : task.progress.percent
         task.status = 'paused'
+        task.format = res.format
+        task.entryCount = res.entryCount
         task.timestamps.pausedAt = Date.now()
+        task.progress = {
+          processedBytes: res.processedBytes,
+          totalBytes: res.totalBytes > 0 ? res.totalBytes : task.progress.totalBytes,
+          percent: pausedPercent,
+          speedBytesPerSec: 0,
+          currentItem: 'Paused at checkpoint',
+          etaSeconds: null
+        }
+        const newlyCompleted = res.completedEntries ?? []
+        const cp = await this.writeExtractionCheckpoint(task, newlyCompleted)
+        task.completedEntryCount = cp.completedEntries.length
+        task.lastCheckpointAt = cp.lastCheckpointAt
+        task.lastCompletedEntry = cp.lastCompletedEntry
+        task.checkpointPath = checkpointFilePath(task.id)
         this.pushTask(task)
         return
       }
       if (this.cancelledByUser.has(task.id)) {
-        this.finishCancelled(task)
+        await this.finishCancelled(task)
         return
       }
 
       task.status = 'completed'
       task.format = res.format
       task.entryCount = res.entryCount
+      task.completedEntryCount = res.entryCount
       task.warning = res.warning
       task.damagedCount = res.damagedCount
       task.timestamps.completedAt = Date.now()
@@ -619,6 +677,7 @@ export class TaskManager {
         etaSeconds: 0
       }
 
+      await this.deleteExtractionCheckpoint(task.id)
       this.archiveTasks.delete(task.id)
       this.archivePasswords.delete(task.id)
       this.recordHistory(task)
@@ -633,11 +692,12 @@ export class TaskManager {
       if (this.pausedByUser.has(task.id)) {
         task.status = 'paused'
         task.timestamps.pausedAt = Date.now()
+        await this.writeExtractionCheckpoint(task, [])
         this.pushTask(task)
         return
       }
       if (this.cancelledByUser.has(task.id)) {
-        this.finishCancelled(task)
+        await this.finishCancelled(task)
         return
       }
       const code = err instanceof ArchiveNativeError ? err.code : 'extract_error'
@@ -653,6 +713,7 @@ export class TaskManager {
           code === 'no_space',
         existingPaths
       }
+      await this.writeExtractionCheckpoint(task, [])
       this.pushTask(task)
       logger.error('archive', `Extraction failed for ${task.archivePath}`, err)
       showNotification({
@@ -823,7 +884,11 @@ export class TaskManager {
     }
   }
 
-  private finishCancelled(task: ArchiveTask): void {
+  private async finishCancelled(task: ArchiveTask): Promise<void> {
+    if (task.kind === 'archive-extract') {
+      await this.archiveEngine.restoreArchive(task.archivePath, task.outputDir).catch(() => {})
+      await this.deleteExtractionCheckpoint(task.id)
+    }
     task.status = 'cancelled'
     task.timestamps.completedAt = Date.now()
     this.archiveTasks.delete(task.id)
@@ -880,6 +945,9 @@ export class TaskManager {
       if (task.kind === 'archive-extract') task.hasPassword = Boolean(password)
     }
     if (task.status === 'paused' || task.status === 'failed') {
+      if (task.kind === 'archive-extract') {
+        await this.validateExtractionBeforeResume(task)
+      }
       task.status = 'queued'
       task.error = undefined
       task.timestamps.queuedAt = Date.now()
@@ -908,7 +976,7 @@ export class TaskManager {
       this.cancelledByUser.add(taskId)
       this.activeHandles.get(taskId)?.cancel()
     } else {
-      this.finishCancelled(task)
+      await this.finishCancelled(task)
       await this.persistArchiveTasks()
     }
   }
@@ -978,6 +1046,110 @@ export class TaskManager {
     if (window && !window.isDestroyed()) {
       window.webContents.send(IpcChannels.taskHistoryChanged)
     }
+  }
+
+  private async writeExtractionCheckpoint(
+    task: ArchiveExtractTask,
+    newlyCompleted: ArchiveCompletedEntry[]
+  ): Promise<ArchiveExtractionCheckpoint> {
+    await mkdir(extractionCheckpointsDir(), { recursive: true }).catch(() => {})
+    const file = checkpointFilePath(task.id)
+    const now = Date.now()
+    let written!: ArchiveExtractionCheckpoint
+    await updateJson(file, (raw) => {
+      const prev = raw as ArchiveExtractionCheckpoint | undefined
+      const merged = new Map<string, ArchiveCompletedEntry>()
+      for (const entry of prev?.completedEntries ?? []) {
+        merged.set(entry.path, entry)
+      }
+      for (const entry of newlyCompleted) {
+        merged.set(entry.path, entry)
+      }
+      const completedEntries = [...merged.values()]
+      const lastCompletedEntry =
+        newlyCompleted.length > 0
+          ? newlyCompleted[newlyCompleted.length - 1].path
+          : prev?.lastCompletedEntry
+      written = {
+        jobId: task.id,
+        archivePath: task.archivePath,
+        outputDir: task.outputDir,
+        format: task.format ?? prev?.format,
+        archiveSizeBytes: task.sourceArchiveSizeBytes ?? prev?.archiveSizeBytes,
+        archiveMtimeMs: task.sourceArchiveMtimeMs ?? prev?.archiveMtimeMs,
+        keepArchive: task.keepArchive,
+        verifyFirst: task.verifyFirst,
+        existingMode: task.existingMode,
+        selectedPaths: task.selectedPaths,
+        status: task.status,
+        processedBytes: task.progress.processedBytes,
+        totalBytes: task.progress.totalBytes ?? prev?.totalBytes ?? 0,
+        entryCount: task.entryCount ?? prev?.entryCount,
+        completedEntries,
+        lastCheckpointAt: now,
+        lastCompletedEntry,
+        error: task.error,
+        createdAt: task.timestamps.createdAt,
+        updatedAt: now
+      }
+      return written
+    })
+    return written
+  }
+
+  private async deleteExtractionCheckpoint(taskId: string): Promise<void> {
+    await rm(checkpointFilePath(taskId), { force: true }).catch(() => {})
+  }
+
+  private async validateExtractionBeforeResume(task: ArchiveExtractTask): Promise<void> {
+    const srcStat = await stat(task.archivePath).catch(() => null)
+    if (!srcStat || !srcStat.isFile()) {
+      task.status = 'failed'
+      task.error = {
+        code: 'not_found',
+        message: `Source archive is missing: ${task.archivePath}`,
+        recoverable: false
+      }
+      this.pushTask(task)
+      await this.persistArchiveTasks()
+      throw new Error(task.error.message)
+    }
+
+    const destValid = await validateDestinationPath(task.outputDir)
+    if (!destValid.valid) {
+      task.status = 'failed'
+      task.error = {
+        code: 'invalid_destination',
+        message: destValid.error || 'Destination directory is not accessible.',
+        recoverable: true
+      }
+      this.pushTask(task)
+      await this.persistArchiveTasks()
+      throw new Error(task.error.message)
+    }
+
+    const checkpoint = (await readJson(checkpointFilePath(task.id)).catch(() => null)) as
+      ArchiveExtractionCheckpoint | undefined | null
+    if (!checkpoint || checkpoint.completedEntries.length === 0) return
+
+    let verified = 0
+    let mismatches = 0
+    for (const entry of checkpoint.completedEntries) {
+      if (!isInsideOutputDir(task.outputDir, entry.path)) {
+        mismatches += 1
+        continue
+      }
+      const st = await stat(join(task.outputDir, entry.path)).catch(() => null)
+      if (st && st.isFile() && st.size === entry.sizeBytes) {
+        verified += 1
+      } else {
+        mismatches += 1
+      }
+    }
+    logger.info(
+      'archive',
+      `Checkpoint check for ${basename(task.archivePath)}: ${verified}/${checkpoint.completedEntries.length} extracted files verified (${mismatches} missing or modified)`
+    )
   }
 
   private persistArchiveTasks(): Promise<void> {

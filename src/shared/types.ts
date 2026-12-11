@@ -726,6 +726,8 @@ export interface ArchiveInspection {
   state: 'fresh' | 'resuming'
   archiveSizeBytes: number
   outputSizeBytes: number
+  originalTotalBytes?: number
+  alreadyExtractedBytes?: number
   entryCount: number
   encrypted: boolean
   isSplit: boolean
@@ -761,6 +763,34 @@ export interface ArchiveTestOptions {
   priority?: TaskPriority
 }
 
+export interface ArchiveCompletedEntry {
+  path: string
+  sizeBytes: number
+}
+
+export interface ArchiveExtractionCheckpoint {
+  jobId: string
+  archivePath: string
+  outputDir: string
+  format?: string
+  archiveSizeBytes?: number
+  archiveMtimeMs?: number
+  keepArchive: boolean
+  verifyFirst: boolean
+  existingMode: ArchiveExistingMode
+  selectedPaths?: string[]
+  status: TaskStatus
+  processedBytes: number
+  totalBytes: number
+  entryCount?: number
+  completedEntries: ArchiveCompletedEntry[]
+  lastCheckpointAt: number
+  lastCompletedEntry?: string
+  error?: TaskError
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ArchiveExtractResult {
   status: 'completed' | 'paused'
   format: string
@@ -768,9 +798,12 @@ export interface ArchiveExtractResult {
   outputDir: string
   processedBytes: number
   totalBytes: number
+  resumedFromBytes?: number
   entryCount: number
   warning?: string | null
   damagedCount: number
+  completedEntries?: ArchiveCompletedEntry[]
+  remainingEntryCount?: number
 }
 
 export interface ArchiveCreateResult {
@@ -863,6 +896,12 @@ export interface ArchiveExtractTask extends FastoTaskBase {
   hasPassword: boolean
   sourceDownloadId?: string
   entryCount?: number
+  completedEntryCount?: number
+  lastCheckpointAt?: number
+  lastCompletedEntry?: string
+  sourceArchiveSizeBytes?: number
+  sourceArchiveMtimeMs?: number
+  checkpointPath?: string
   warning?: string | null
   damagedCount?: number
 }
