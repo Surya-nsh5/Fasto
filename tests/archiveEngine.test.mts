@@ -255,6 +255,120 @@ describe('FASTO Native Archive Engine (in-process koffi)', () => {
     assert.equal(existsSync(join(out, 'fasto-escape.txt')), false)
     assert.equal(existsSync(join(out, 'nested', 'ok.txt')), false)
   })
+
+  it('pauses a multi-file ZIP extraction and resumes with continuous byte progress', async () => {
+    const entries = Array.from({ length: 400 }, (_, i) => ({
+      name: `batch/sub-${i % 5}/file-${String(i).padStart(3, '0')}.bin`,
+      data: Buffer.alloc(64 * 1024, (i % 251) + 1)
+    }))
+    const zipPath = join(workDir, 'pause-resume.zip')
+    writeFileSync(zipPath, storedZip(entries))
+
+    const out = join(workDir, 'pause-resume-out')
+    let pausedTriggered = false
+    let activeHandle: { cancel(): void } | undefined
+    const firstRun = await engine.extractArchive(
+      { archivePath: zipPath, outputDir: out, keepArchive: true },
+      (snap) => {
+        if (!pausedTriggered && snap.processedBytes >= 64 * 1024 && activeHandle) {
+          pausedTriggered = true
+          activeHandle.cancel()
+        }
+      },
+      (handle) => {
+        activeHandle = handle
+        // Trigger fast pause on first progress pulse
+        setTimeout(() => {
+          if (!pausedTriggered) {
+            pausedTriggered = true
+            handle.cancel()
+          }
+        }, 5)
+      }
+    )
+
+    assert.equal(firstRun.status, 'paused')
+    assert.ok(firstRun.totalBytes > 0)
+    assert.ok(existsSync(zipPath), 'source zip must remain intact')
+    assert.ok(existsSync(`${zipPath}.fasto`), 'checkpoint journal should exist while paused')
+
+    const inspectPaused = await engine.inspectArchive(zipPath, { outputDir: out })
+    assert.equal(inspectPaused.state, 'resuming')
+    assert.ok((inspectPaused.originalTotalBytes ?? 0) >= firstRun.totalBytes)
+
+    const secondRun = await engine.extractArchive({
+      archivePath: zipPath,
+      outputDir: out,
+      keepArchive: true
+    })
+    assert.equal(secondRun.status, 'completed')
+    assert.equal(secondRun.totalBytes, firstRun.totalBytes)
+    assert.equal(secondRun.processedBytes, firstRun.totalBytes)
+    assert.equal(existsSync(`${zipPath}.fasto`), false, 'journal cleaned up on completion')
+    for (const sampleIdx of [0, 150, 399]) {
+      const sample = entries[sampleIdx]
+      assert.deepEqual(readFileSync(join(out, sample.name)), sample.data)
+    }
+  })
+
+  it('restores a paused in-place ZIP archive back into a valid complete archive', async () => {
+    const entries = Array.from({ length: 300 }, (_, i) => ({
+      name: `restore-set/item-${String(i).padStart(3, '0')}.dat`,
+      data: Buffer.alloc(64 * 1024, (i % 199) + 1)
+    }))
+    const zipPath = join(workDir, 'restore-inplace.zip')
+    writeFileSync(zipPath, storedZip(entries))
+
+    const out = join(workDir, 'restore-inplace-out')
+    let cancelled = false
+    let activeHandle: { cancel(): void } | undefined
+    const paused = await engine.extractArchive(
+      { archivePath: zipPath, outputDir: out, keepArchive: false },
+      (snap) => {
+        if (!cancelled && snap.processedBytes >= 64 * 1024 && activeHandle) {
+          cancelled = true
+          activeHandle.cancel()
+        }
+      },
+      (handle) => {
+        activeHandle = handle
+        setTimeout(() => {
+          if (!cancelled) {
+            cancelled = true
+            handle.cancel()
+          }
+        }, 5)
+      }
+    )
+    assert.equal(paused.status, 'paused')
+
+    const restored = await engine.restoreArchive(zipPath, out)
+    assert.equal(restored.format, 'zip')
+    assert.equal(existsSync(`${zipPath}.fasto`), false)
+    assert.equal(existsSync(zipPath), true)
+
+    // Restored ZIP must still pass integrity check cleanly
+    const verify = await engine.testArchive({ archivePath: zipPath })
+    assert.equal(verify.format, 'zip')
+    assert.equal(verify.entryCount, entries.length)
+  })
+
+  it('rejects corrupted ZIP payloads without marking extraction completed', async () => {
+    const rawZip = storedZip([{ name: 'good.txt', data: Buffer.from('original untampered text!') }])
+    // Corrupt last byte of payload (located right before central directory)
+    const centralSigOffset = rawZip.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+    assert.ok(centralSigOffset > 10)
+    rawZip[centralSigOffset - 2] ^= 0xff
+
+    const corruptPath = join(workDir, 'corrupt.zip')
+    writeFileSync(corruptPath, rawZip)
+    const out = join(workDir, 'corrupt-out')
+
+    await assert.rejects(() =>
+      engine.extractArchive({ archivePath: corruptPath, outputDir: out, keepArchive: true })
+    )
+    assert.equal(existsSync(join(out, 'good.txt')), false)
+  })
 })
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
