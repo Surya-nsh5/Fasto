@@ -11,6 +11,8 @@ import {
   HardDrive,
   Lock,
   PackagePlus,
+  Pause,
+  Play,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -55,6 +57,7 @@ export function ArchivesScreen(): React.JSX.Element {
   const setActiveTab = useAppStore((s) => s.setActiveTab)
   const mode = useAppStore((s) => s.archiveMode)
   const setMode = useAppStore((s) => s.setArchiveMode)
+  const tasksMap = useAppStore((s) => s.tasks)
 
   const [archivePath, setArchivePath] = useState<string>(selectedArchivePath ?? '')
   const [password, setPassword] = useState('')
@@ -194,11 +197,33 @@ export function ArchivesScreen(): React.JSX.Element {
     }
   }
 
+  const matchingExtractTask = useMemo(() => {
+    const target = (inspection?.primaryPath || archivePath).toLowerCase()
+    if (!target) return null
+    for (const task of Object.values(tasksMap)) {
+      if (
+        task.kind === 'archive-extract' &&
+        task.archivePath.toLowerCase() === target &&
+        (task.status === 'queued' ||
+          task.status === 'preparing' ||
+          task.status === 'running' ||
+          task.status === 'paused' ||
+          task.status === 'failed')
+      ) {
+        return task
+      }
+    }
+    return null
+  }, [tasksMap, inspection?.primaryPath, archivePath])
+
   const handleRestore = async (): Promise<void> => {
     if (!archivePath) return
     setError(null)
     try {
       const res = await window.fasto.restoreArchive(archivePath, outputDir || undefined)
+      if (matchingExtractTask) {
+        await window.fasto.cancelTask(matchingExtractTask.id)
+      }
       setStatusMessage(
         `Restored ${res.entriesRestored} remaining entries in ${res.archivePath} (${res.format}).`
       )
@@ -553,13 +578,76 @@ export function ArchivesScreen(): React.JSX.Element {
                       )}
                     </div>
 
-                    <Button className="w-full" onClick={() => void handleStartExtract()}>
-                      {selectedEntries.size > 0
-                        ? `Extract Selected (${selectedEntries.size})`
-                        : inspection.state === 'resuming'
-                          ? 'Resume Extraction'
-                          : 'Extract Archive'}
-                    </Button>
+                    {matchingExtractTask ? (
+                      <div className="space-y-2 rounded-lg border-[0.5px] border-border bg-background/60 p-3">
+                        <div className="flex items-center justify-between text-[12px]">
+                          <span className="font-medium capitalize">
+                            {matchingExtractTask.status}
+                          </span>
+                          <span className="font-mono tabular-nums text-muted-foreground">
+                            {matchingExtractTask.progress.percent !== null
+                              ? `${matchingExtractTask.progress.percent}%`
+                              : '—'}
+                          </span>
+                        </div>
+                        {matchingExtractTask.kind === 'archive-extract' &&
+                          typeof matchingExtractTask.completedEntryCount === 'number' && (
+                            <div className="text-[11px] text-muted-foreground">
+                              Checkpoint: {matchingExtractTask.completedEntryCount} files saved
+                              {matchingExtractTask.lastCompletedEntry
+                                ? ` (last: ${fileNameFromPath(matchingExtractTask.lastCompletedEntry)})`
+                                : ''}
+                            </div>
+                          )}
+                        <div className="flex gap-2">
+                          {(matchingExtractTask.status === 'running' ||
+                            matchingExtractTask.status === 'preparing' ||
+                            matchingExtractTask.status === 'queued') && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="flex-1"
+                              onClick={() => void window.fasto.pauseTask(matchingExtractTask.id)}
+                            >
+                              <Pause className="size-3.5" />
+                              Pause Extraction
+                            </Button>
+                          )}
+                          {(matchingExtractTask.status === 'paused' ||
+                            matchingExtractTask.status === 'failed') && (
+                            <Button
+                              size="sm"
+                              className="flex-1"
+                              onClick={() =>
+                                void window.fasto.resumeTask(
+                                  matchingExtractTask.id,
+                                  password || undefined
+                                )
+                              }
+                            >
+                              <Play className="size-3.5" />
+                              Resume Extraction
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void window.fasto.cancelTask(matchingExtractTask.id)}
+                          >
+                            <X className="size-3.5" />
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button className="w-full" onClick={() => void handleStartExtract()}>
+                        {selectedEntries.size > 0
+                          ? `Extract Selected (${selectedEntries.size})`
+                          : inspection.state === 'resuming'
+                            ? 'Resume Extraction'
+                            : 'Start Extraction'}
+                      </Button>
+                    )}
 
                     <div className="flex gap-2">
                       <Button
@@ -571,7 +659,8 @@ export function ArchivesScreen(): React.JSX.Element {
                         <ShieldCheck className="size-3.5" />
                         Test integrity
                       </Button>
-                      {inspection.state === 'resuming' && (
+                      {(inspection.state === 'resuming' ||
+                        matchingExtractTask?.status === 'paused') && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -579,7 +668,7 @@ export function ArchivesScreen(): React.JSX.Element {
                           onClick={() => void handleRestore()}
                         >
                           <RotateCcw className="size-3.5" />
-                          Restore
+                          Restore Extraction
                         </Button>
                       )}
                     </div>
