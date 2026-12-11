@@ -2,6 +2,24 @@
 
 All notable changes to **FASTO** are documented in this file.
 
+## [1.1.0] - 2026-12-11
+
+### Performance
+
+- **Adaptive Network Polling & Zero-Allocation Diffing**: Switched `NetworkMonitor` from unconditional 1 Hz polling + `JSON.stringify` comparison to field-by-field diffing (`2.5 s` active / `15 s` idle) with clean shutdown disposal.
+- **Parallel Cached Storage Metrics**: Parallelized storage folder sizing (`Promise.all`), added `4 s` TTL caching with in-flight request deduplication (`getStorageOverview()`), and cache invalidation on task completion.
+- **UI & Hook Optimizations**: Added visibility-aware guards on background renderer hooks, batched startup download hydration (`receiveDownloadsSnapshot()`), single-pass `useMemo` counts/filtering in Task Manager, and excluded non-runtime folders from ASAR packaging (`fasto-setup.exe` reduced from `257.7 MB` to `131.5 MB`).
+
+### Archive Extraction & Reliability
+
+- **Resumable ZIP Extraction Checkpoints**: Added persistent per-job extraction checkpoints (`<userData>/tasks/checkpoints/<jobId>.json`), source/destination/file-size validation on resume, continuous cumulative progress reporting across restarts in `fasto-archive`, and live **Start / Pause / Resume / Cancel / Restore** controls in Archives & Task Manager.
+- **Cancellation & In-Place Restore Safety**: Automatically restores paused in-place ZIP journals on cancellation so no orphaned journal or truncated archive remains.
+
+### Windows Distribution & Security
+
+- **Authenticode Code Signing Prep & Trust Docs**: Added SHA-256 + RFC 3161 signing scripts (`scripts/sign-windows.mjs`, `scripts/verify-signature.mjs`), `asInvoker` manifest defaults, user-data preservation (`deleteAppDataOnUninstall: false`), `fasto-setup.exe` x64 NSIS packaging, and `docs/CODE_SIGNING.md`.
+- **IPC Hardening & Expanded Automated Tests**: Tightened IPC path/priority validation and added pause/resume, in-place restore, corrupted-ZIP rejection, and live Electron restart checkpoint E2E tests.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
