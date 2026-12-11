@@ -38,7 +38,7 @@ When a download finishes, FASTO automatically detects whether the payload is an 
 
 - **Supported Read / Inspect / Test / Extract Formats**: `ZIP` / `ZIP64` / Split-ZIP (`.z01`..), `7z` (LZMA, LZMA2, PPMd, BCJ/BCJ2, solid blocks, AES-256 encrypted headers), `TAR` (`.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`/`.tbz2`, `.tar.xz`/`.txz`, `.tar.zst`/`.tzst`), and `RAR4` / `RAR5` (via optional `rar` feature).
 - **Archive Creation**: Multi-source batch `ZIP` / `ZIP64` packing with configurable compression levels (`0` Store through `9` Best).
-- **Archive Workspace Capabilities**: Entry tree browsing & search filtering, selective extraction, custom output destinations, password-protected archive prompts, CRC32/SFV/header integrity testing, pause/resume journal restore, conflict policies (`fail`, `skip`, `rename`, `replace`), and disk-space floor guards (`keepFreeBytes`).
+- **Archive Workspace Capabilities**: Entry tree browsing & search filtering, selective extraction, custom output destinations, password-protected archive prompts, CRC32/SFV/header integrity testing, resumable ZIP extraction with persistent checkpoints (Pause / Resume / Cancel / Restore across restarts), conflict policies (`fail`, `skip`, `rename`, `replace`), and disk-space floor guards (`keepFreeBytes`).
 
 ### Integrations & Status
 
@@ -91,7 +91,7 @@ When a download finishes, FASTO automatically detects whether the payload is an 
 
 1. Download or copy from `release/windows/`:
    - **Standalone Portable Executable**: Run `fasto.exe` directly from any folder — no Node.js, Python, Rust, or administrator privileges required.
-   - **Windows Installer**: Run `fasto-1.0.0-setup.exe` for Start Menu shortcuts, optional desktop shortcut, protocol handlers, and standard Add/Remove Programs uninstall (preserving user data).
+   - **Windows Installer**: Run `fasto-setup.exe` for Start Menu shortcuts, optional desktop shortcut, protocol handlers, and standard Add/Remove Programs uninstall (preserving user data).
 2. On first launch, FASTO initializes its configuration, task ledger, and rotating log directory inside `%APPDATA%\FASTO` (or your configured downloads/archive folders inside **Settings**).
 
 ### Linux (Source / CI Build)
@@ -148,11 +148,16 @@ npm run audit           # Production NPM dependency audit
 
 ```bash
 # Produces:
-# - dist/fasto.exe             (single-file standalone portable executable)
-# - dist/fasto-1.0.0-setup.exe (NSIS installer)
-# - dist/win-unpacked/         (unpacked bundle)
+# - dist/fasto.exe        (single-file standalone portable executable)
+# - dist/fasto-setup.exe  (x64 NSIS installer with asInvoker manifest)
+# - dist/win-unpacked/    (unpacked bundle)
 npm run build:win
+
+# Sign release executables (requires Windows SDK signtool.exe + OV/EV cert env vars)
+npm run verify:sig
 ```
+
+See [`docs/CODE_SIGNING.md`](docs/CODE_SIGNING.md) for Authenticode signing setup (`CSC_LINK`, hardware tokens, RFC 3161 timestamping, and SmartScreen trust guidance).
 
 To omit the `unrar-ng-sys` C++ library and build strictly with open-source codecs (`ZIP`, `7z`, `TAR.*`), set `FASTO_ARCHIVE_NO_RAR=1` before running `npm run build:native` or `npm run build:win`.
 
@@ -189,6 +194,7 @@ fasto/
 ├── build/                        # electron-builder icons, NSIS hook, entitlements
 ├── docs/
 │   ├── ARCHITECTURE.md           # Runtime & FFI architecture notes
+│   ├── CODE_SIGNING.md           # Windows Authenticode & SmartScreen trust guide
 │   ├── SECURITY.md               # Verified security controls
 │   └── sbom.cdx.json             # CycloneDX software bill of materials
 ├── licenses/                     # Full bundled third-party license texts
