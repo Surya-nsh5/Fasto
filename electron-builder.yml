@@ -10,6 +10,11 @@ files:
   - '!src/*'
   - '!native/*'
   - '!tests/*'
+  - '!release/**'
+  - '!docs/**'
+  - '!assets/**'
+  - '!scripts/**'
+  - '!patches/**'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
@@ -29,20 +34,31 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
 win:
   executableName: fasto
+  requestedExecutionLevel: asInvoker
+  signAndEditExecutable: true
+  signtoolOptions:
+    sign: ./scripts/sign-windows.mjs
+    signingHashAlgorithms: [sha256]
+    rfc3161TimeStampServer: http://timestamp.digicert.com
   target:
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
     - target: portable
       arch: [x64]
 portable:
   artifactName: ${name}.${ext}
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
+  artifactName: ${name}-setup.${ext}
   oneClick: false
+  perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+  createStartMenuShortcut: true
+  menuCategory: true
 mac:
   artifactName: ${name}-${version}-${arch}-mac.${ext}
   target:
