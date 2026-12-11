@@ -8,6 +8,7 @@ import {
   Lock,
   Pause,
   Play,
+  RotateCcw,
   RotateCw,
   ShieldCheck,
   Trash2,
@@ -111,29 +112,34 @@ export function TaskManagerScreen(): React.JSX.Element {
     })
   }, [tasksMap, taskHistory])
 
-  const counts = useMemo(() => {
-    const count = (filter: StatusFilter): number =>
-      allTasks.filter((task) => matchesStatus(task, filter)).length
-    return {
-      all: allTasks.length,
-      running: count('running'),
-      queued: count('queued'),
-      completed: count('completed'),
-      failed: count('failed')
-    }
-  }, [allTasks])
+  const { counts, activeCount, rows } = useMemo(() => {
+    const nextCounts = { all: allTasks.length, running: 0, queued: 0, completed: 0, failed: 0 }
+    let activeTotal = 0
+    const filtered: FastoTask[] = []
 
-  const rows = allTasks.filter(
-    (task) =>
-      matchesStatus(task, statusFilter) && (kindFilter === 'all' || task.kind === kindFilter)
-  )
+    for (const task of allTasks) {
+      if (matchesStatus(task, 'running')) nextCounts.running += 1
+      if (matchesStatus(task, 'queued')) nextCounts.queued += 1
+      if (matchesStatus(task, 'completed')) nextCounts.completed += 1
+      if (matchesStatus(task, 'failed')) nextCounts.failed += 1
+      if (
+        task.status === 'running' ||
+        task.status === 'preparing' ||
+        task.status === 'queued' ||
+        task.status === 'paused'
+      ) {
+        activeTotal += 1
+      }
+      if (matchesStatus(task, statusFilter) && (kindFilter === 'all' || task.kind === kindFilter)) {
+        filtered.push(task)
+      }
+    }
+
+    return { counts: nextCounts, activeCount: activeTotal, rows: filtered }
+  }, [allTasks, statusFilter, kindFilter])
 
   const priorityLabel = (priority: TaskPriority): string =>
     priority === 3 ? 'High' : priority === 1 ? 'Low' : 'Normal'
-
-  const activeCount = allTasks.filter((task) =>
-    ['running', 'preparing', 'queued', 'paused'].includes(task.status)
-  ).length
 
   return (
     <div className="h-full overflow-y-auto bg-background">
@@ -315,6 +321,23 @@ export function TaskManagerScreen(): React.JSX.Element {
                           Resume
                         </Button>
                       )}
+
+                      {task.kind === 'archive-extract' &&
+                        (task.status === 'paused' || task.status === 'failed') && (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            title="Restore source archive cleanly and cancel pending extraction journal"
+                            onClick={() =>
+                              void window.fasto
+                                .restoreArchive(task.archivePath, task.outputDir)
+                                .then(() => window.fasto.cancelTask(task.id))
+                            }
+                          >
+                            <RotateCcw className="size-3" />
+                            Restore
+                          </Button>
+                        )}
 
                       {task.status === 'failed' && task.error?.recoverable !== false && (
                         <Button
