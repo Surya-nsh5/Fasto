@@ -5,6 +5,7 @@ import icon from '../../resources/icon-dark.png?asset'
 import iconIco from '../../resources/icon.ico?asset'
 import { keepsRunningForBrowser, startBridge } from './browserBridge'
 import type { DownloadManager } from './download/downloadManager'
+import type { NetworkMonitor } from './network/interfaces'
 import { registerIpcHandlers } from './ipc/handlers'
 import { flushLogs, logger } from './logger'
 import { showNotification } from './notifications'
@@ -28,6 +29,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 let mainWindow: BrowserWindow | null = null
 let downloadManager: DownloadManager | null = null
 let taskManager: TaskManager | null = null
+let networkMonitor: NetworkMonitor | null = null
 let quitAfterSuspending = false
 let tray: Tray | null = null
 let isQuitting = false
@@ -258,6 +260,7 @@ app.whenReady().then(async () => {
   const registered = registerIpcHandlers(() => mainWindow)
   downloadManager = registered.manager
   taskManager = registered.taskManager
+  networkMonitor = registered.networks
 
   void taskManager.init().catch((error) => {
     logger.error('tasks', 'Failed initializing task manager', error)
@@ -307,6 +310,7 @@ app.on('before-quit', (event) => {
   void Promise.allSettled([
     downloadManager?.suspendAll(),
     taskManager?.suspendAll(),
+    networkMonitor?.dispose(),
     flushLogs()
   ]).finally(() => {
     clearTimeout(forceQuitTimeout)

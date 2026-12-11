@@ -188,22 +188,78 @@ export async function listActiveInterfaces(): Promise<NetworkInterfaceInfo[]> {
   return result
 }
 
-const POLL_MS = 1000
+const POLL_ACTIVE_MS = 2500
+const POLL_IDLE_MS = 15000
+
+function interfacesEqual(a: NetworkInterfaceInfo[] | null, b: NetworkInterfaceInfo[]): boolean {
+  if (!a || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!
+    const y = b[i]!
+    if (
+      x.id !== y.id ||
+      x.device !== y.device ||
+      x.displayName !== y.displayName ||
+      x.kind !== y.kind ||
+      x.mac !== y.mac ||
+      x.addresses.length !== y.addresses.length
+    ) {
+      return false
+    }
+    for (let j = 0; j < x.addresses.length; j++) {
+      const xa = x.addresses[j]!
+      const ya = y.addresses[j]!
+      if (xa.address !== ya.address || xa.family !== ya.family || xa.subnet !== ya.subnet) {
+        return false
+      }
+    }
+  }
+  return true
+}
 
 /**
- * The computer's networks, kept current: nothing tells a process when a network appears, drops
- * or gets a new address, so it looks every second. `onChange` hears of every change.
+ * The computer's networks, kept current: adapts polling cadence between active transfers
+ * (`2.5s`) and idle (`15s`) and compares interface snapshots without JSON serialization churn.
  */
 export class NetworkMonitor {
   private discoveryFailed = false
   private list: NetworkInterfaceInfo[] | null = null
   private polling: Promise<NetworkInterfaceInfo[]> = Promise.resolve([])
+  private timer: NodeJS.Timeout | null = null
+  private active = false
+  private disposed = false
 
   constructor(
     private readonly onChange: (networks: NetworkInterfaceInfo[]) => void | Promise<void>
   ) {
     void this.refresh()
-    setInterval(() => void this.refresh(), POLL_MS).unref()
+    this.scheduleNext()
+  }
+
+  setActive(active: boolean): void {
+    if (this.active === active || this.disposed) return
+    this.active = active
+    this.scheduleNext()
+  }
+
+  dispose(): void {
+    this.disposed = true
+    if (this.timer) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+  }
+
+  private scheduleNext(): void {
+    if (this.disposed) return
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(
+      () => {
+        void this.refresh().finally(() => this.scheduleNext())
+      },
+      this.active ? POLL_ACTIVE_MS : POLL_IDLE_MS
+    )
+    this.timer.unref()
   }
 
   /** Null until the first look has finished. */
@@ -230,7 +286,7 @@ export class NetworkMonitor {
           this.discoveryFailed = true
           next = this.list ?? []
         }
-        if (JSON.stringify(next) !== JSON.stringify(this.list)) {
+        if (!interfacesEqual(this.list, next)) {
           this.list = next
           await this.onChange(next)
         }
