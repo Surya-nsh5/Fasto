@@ -108,11 +108,27 @@ async function requestFollowingRedirects(
 
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect += 1) {
     let ranged = true
-    response = await requestFirstBytes(current, deadline, browser, ranged)
-    // Some servers refuse any Range request with 403 while serving the same URL in full (#131).
-    // Ask once more without one: if that works, the file downloads as one stream from byte zero,
-    // which sends no Range either — the same as on a server without range support.
-    if (response.statusCode === 403 && ranged) {
+    try {
+      response = await requestFirstBytes(current, deadline, browser, ranged)
+    } catch (error) {
+      // Some servers drop connections when sent a Range header; retry once with a plain GET.
+      if (Date.now() < deadline) {
+        ranged = false
+        response = await requestFirstBytes(current, deadline, browser, ranged)
+      } else {
+        throw error
+      }
+    }
+    const contentRange = headerValue(response.headers, 'content-range') ?? ''
+    const rangeRefused =
+      response.statusCode === 400 ||
+      response.statusCode === 403 ||
+      response.statusCode === 405 ||
+      response.statusCode === 501 ||
+      (response.statusCode === 416 && !/^\s*bytes\s+\*\/0\s*$/i.test(contentRange))
+    // Some servers refuse Range requests (400/403/405/416/501) while serving the same URL in full.
+    // Ask once more without Range: if that works, the file downloads as one stream from byte zero.
+    if (rangeRefused && ranged && Date.now() < deadline) {
       ranged = false
       response = await requestFirstBytes(current, deadline, browser, ranged)
     }

@@ -286,6 +286,8 @@ export interface HttpDownloadState extends DownloadStateBase {
   blockSizeBytes: number
   /** The disk can't keep up: most streams are waiting for their writes (see concurrency.ts). */
   diskLimited?: boolean
+  /** Informative notice when a link cannot combine multiple connections or fell back to one network. */
+  networkNotice?: string
   fromBrowser?: string
 }
 

@@ -55,6 +55,7 @@ import {
 } from './history'
 import { testKnobs } from '../testKnobs'
 import { rewindBlocks } from './blockProgress'
+import { HttpStatusError } from './chunkDownloader'
 import { DownloadFile } from './downloadFile'
 import { compareSamples, HttpTransfer, pickedStreams, splittable } from './httpTransfer'
 import { normalizeEtag } from './fileVersion'
@@ -143,7 +144,9 @@ interface RuntimeFields {
 
 interface HttpDownloadRuntime extends RuntimeFields, HttpTransferTarget {
   kind: 'http'
+  host: TransferHost
   transfer: HttpTransfer
+  singleStreamFallbackAttempted?: boolean
 }
 
 interface TorrentDownloadRuntime extends RuntimeFields, TorrentTransferTarget {
@@ -712,6 +715,7 @@ export class DownloadManager {
     }
     const runtime: HttpDownloadRuntime = Object.assign(target, this.runtimeFields(), {
       kind: 'http' as const,
+      host,
       transfer: new HttpTransfer(target, host)
     })
     return runtime
@@ -1249,9 +1253,15 @@ export class DownloadManager {
         requestPayload.suggestedFileName
       )
       const networks = available.map((iface) => newHttpNetwork(iface, usable.includes(iface)))
+      let networkNotice: string | undefined
       if (!splittable(requestPayload)) {
         for (const network of networks) network.enabled &&= network.id === usable[0].id
         for (const network of networks) network.status = network.enabled ? 'on' : 'off'
+        if (usable.length > 1) {
+          networkNotice = `This link doesn’t support combining multiple networks (Wi-Fi & LAN). Downloading with 1 connection on ${usable[0].displayName}.`
+        }
+      } else if (selected.length > usable.length) {
+        networkNotice = `Some selected networks couldn’t reach this server; downloading via ${usable.map((u) => u.displayName).join(', ')}.`
       }
       const state: HttpDownloadState = {
         id,
@@ -1271,6 +1281,7 @@ export class DownloadManager {
         totalBlocks: blocks.length,
         blockSizeBytes,
         startedAt: Date.now(),
+        ...(networkNotice ? { networkNotice } : {}),
         ...(requestPayload.autoExtract ? { autoExtract: requestPayload.autoExtract } : {}),
         ...(requestPayload.browser && {
           fromBrowser: requestPayload.browser.name ?? 'your browser'
@@ -1772,6 +1783,9 @@ export class DownloadManager {
     // A download that can't be split runs over one network: switching one on switches it over.
     if (enabled && runtime.kind === 'http' && !splittable(runtime.requestPayload)) {
       for (const other of networks) other.enabled = false
+      if (networks.length > 1) {
+        runtime.state.networkNotice = `Downloading with 1 connection on ${network.label} (multi-network combining is not supported for this link).`
+      }
     }
     network.enabled = enabled
     if (!enabled) runtime.lastSwitchedOff = network.id
@@ -2383,6 +2397,33 @@ export class DownloadManager {
     const newlyFailed = network.status !== 'failed'
     network.status = 'failed'
     network.error = cause instanceof Error ? cause.message : String(cause)
+    if (runtime.kind === 'http') {
+      if (!splittable(runtime.requestPayload)) {
+        const fallback = runtime.state.networks.find(
+          (candidate) =>
+            candidate.id !== network.id &&
+            this.networks.find(candidate.id) &&
+            candidate.status !== 'failed' &&
+            !this.limits.limitReached(candidate.id)
+        )
+        if (fallback) {
+          network.enabled = false
+          fallback.enabled = true
+          fallback.status = 'on'
+          fallback.error = undefined
+          runtime.state.networkNotice = `${network.label} couldn’t download this link (${network.error}); switched to 1 connection on ${fallback.label}.`
+          logger.warn('network', `Failover ${network.label} -> ${fallback.label}`, cause)
+          this.reconcile(runtime, cause)
+          this.pushUpdate(runtime)
+          return
+        }
+      } else {
+        const alive = runtime.state.networks.filter((n) => n.enabled && n.status !== 'failed')
+        if (alive.length > 0 && newlyFailed) {
+          runtime.state.networkNotice = `${network.label} couldn’t use this link (${network.error}); continuing on ${alive.map((a) => a.label).join(', ')}.`
+        }
+      }
+    }
     // If this was the last usable network, reconcile reports the download's terminal outcome.
     if (newlyFailed && runtime.state.networks.some((n) => n.enabled && n.status !== 'failed'))
       logger.warn('network', 'Network failed during download', cause)
@@ -2466,6 +2507,50 @@ export class DownloadManager {
 
     const enabled = state.networks.filter((network) => network.enabled)
     if (enabled.length > 0 && enabled.every((network) => network.status === 'failed')) {
+      if (
+        runtime.kind === 'http' &&
+        splittable(runtime.requestPayload) &&
+        !runtime.singleStreamFallbackAttempted &&
+        runtime.state.bytesDownloaded === 0 &&
+        lastNetworkFailure instanceof HttpStatusError &&
+        [400, 401, 403, 405, 416, 429, 501, 503].includes(lastNetworkFailure.status)
+      ) {
+        const chosen =
+          runtime.state.networks.find(
+            (n) => this.networks.find(n.id) && !this.limits.limitReached(n.id)
+          ) ?? enabled[0]
+        if (chosen) {
+          runtime.singleStreamFallbackAttempted = true
+          runtime.requestPayload.supportsRanges = false
+          for (const net of runtime.state.networks) {
+            net.enabled = net.id === chosen.id
+            net.status = net.enabled ? 'on' : 'off'
+            net.error = undefined
+          }
+          const wholeBlocks = planBlocks(
+            runtime.requestPayload.totalBytes,
+            Math.max(runtime.requestPayload.totalBytes, 0)
+          )
+          runtime.blocks.splice(0, runtime.blocks.length, ...wholeBlocks)
+          runtime.state.blocks = runtime.blocks
+          runtime.state.totalBlocks = runtime.blocks.length
+          runtime.state.blockSizeBytes =
+            runtime.blocks[0]?.rangeEnd !== null && runtime.blocks[0]?.rangeEnd !== undefined
+              ? runtime.blocks[0].rangeEnd - runtime.blocks[0].rangeStart + 1
+              : 0
+          runtime.state.streams = []
+          runtime.sentUnits = []
+          runtime.transfer = new HttpTransfer(runtime, runtime.host)
+          runtime.state.networkNotice = `Server refused multi-connection Range requests; switched automatically to 1 connection on ${chosen.label}.`
+          logger.info(
+            'http',
+            `Switched ${runtime.state.fileName} to single-connection fallback on ${chosen.label}`
+          )
+          this.reconcile(runtime)
+          this.pushUpdate(runtime)
+          return
+        }
+      }
       this.failDownload(
         runtime,
         enabled[0].error ?? 'No network could reach the server',
