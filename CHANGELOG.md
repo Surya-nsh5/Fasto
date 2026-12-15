@@ -2,6 +2,19 @@
 
 All notable changes to **FASTO** are documented in this file.
 
+## [1.2.0] - 2026-12-15
+
+### Fixed & Improved
+
+- **Multi-Network (Wi-Fi + LAN) Single-Connection Fallback & Notice**:
+  - Expanded HTTP probing ([`probeUrl`](src/main/download/probe.ts)) to fall back to a plain non-Range `GET` when a server responds `400`, `403`, `405`, `416` (non-empty), `501`, or drops a `Range` probe—allowing single-stream downloads cleanly instead of failing.
+  - Added automatic single-network failover on non-splittable downloads and automatic single-connection downgrade (`supportsRanges = false`, 1 whole-file stream) when all connected adapters fail parallel Range requests at byte 0 (`400`/`401`/`403`/`405`/`416`/`429`/`501`/`503`).
+  - Added clear non-blocking **Notice** banners in `NewDownloadDialog` (with quick 1-click adapter switch pills when Wi-Fi & LAN are both connected) and `DownloadingScreen` (`networkNotice`), keeping the download working normally.
+
+### Release & Linux Support
+
+- **Multi-Platform Release Workflow**: Updated `.github/workflows/release.yml` and `electron-builder.yml` (`x64` AppImage, `.deb`, `.rpm`, `.tar.gz` with Linux desktop metadata and icon) to build and publish **both Windows and Linux** release artifacts on version tags (`v*`).
+
 ## [1.1.0] - 2026-12-11
 
 ### Performance
