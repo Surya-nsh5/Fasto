@@ -101,7 +101,8 @@ linux:
     - target: tar.gz
       arch: [x64]
   artifactName: ${name}-${version}-${arch}.${ext}
-  maintainer: FASTO Contributors
+  maintainer: FASTO Contributors <noreply@users.noreply.github.com>
+  vendor: FASTO Author & Contributors
   category: Utility
   desktop:
     entry:

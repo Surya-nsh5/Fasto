@@ -1,7 +1,15 @@
 {
   "name": "fasto",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "FASTO — Unified Download Manager and Archive Manager",
+  "homepage": "https://github.com/Surya-nsh5/Fasto",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Surya-nsh5/Fasto.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Surya-nsh5/Fasto/issues"
+  },
   "main": "./out/main/index.js",
   "author": "FASTO Author & Contributors",
   "license": "MIT",

@@ -2,6 +2,14 @@
 
 All notable changes to **FASTO** are documented in this file.
 
+## [1.2.1] - 2026-12-15
+
+### Fixed
+
+- **Linux & Windows Release Pipeline**:
+  - Added required `homepage`, `repository`, and `maintainer` email metadata in `package.json` and `electron-builder.yml` so Linux `.deb` and `.rpm` FPM builds pass validation.
+  - Added `.gitattributes` LF normalization for cross-platform `prettier --check` compatibility on Windows runners, guarded MinGW linker flags in `scripts/build-native.mjs`, and unified Windows + Linux asset publishing under a single `publish-release` workflow job.
+
 ## [1.2.0] - 2026-12-15
 
 ### Fixed & Improved

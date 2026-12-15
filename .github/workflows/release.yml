@@ -14,6 +14,10 @@ jobs:
     name: Build Windows (fasto.exe & fasto-setup.exe)
     runs-on: windows-latest
     steps:
+      - name: Enforce LF line endings on checkout
+        shell: bash
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -27,8 +31,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run quality & test checks
+      - name: Build native archive core & run checks
         run: |
+          npm run build:native
           npm run format:check
           npm run lint
           npm run typecheck
@@ -41,7 +46,7 @@ jobs:
           FASTO_TIMESTAMP_URL: http://timestamp.digicert.com
         run: npm run build:win
 
-      - name: Prepare Windows checksums
+      - name: Prepare Windows artifacts
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release\windows | Out-Null
@@ -50,17 +55,15 @@ jobs:
           Copy-Item THIRD_PARTY_NOTICES.md release\windows\THIRD_PARTY_NOTICES.txt -Force
           Get-FileHash release\windows\fasto.exe, release\windows\fasto-setup.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content release\windows\SHA256SUMS.txt -Encoding ascii
 
-      - name: Upload Windows artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: windows-dist
+          path: |
             release/windows/fasto.exe
             release/windows/fasto-setup.exe
             release/windows/SHA256SUMS.txt
             release/windows/README.txt
             release/windows/THIRD_PARTY_NOTICES.txt
-          generate_release_notes: true
 
   linux-release:
     name: Build Linux (AppImage, DEB, RPM, tar.gz)
@@ -96,18 +99,17 @@ jobs:
       - name: Build Linux packages
         run: npm run build:linux
 
-      - name: Prepare Linux checksums
+      - name: Prepare Linux artifacts
         run: |
           mkdir -p release/linux
           cp dist/*.AppImage dist/*.deb dist/*.rpm dist/*.tar.gz release/linux/
           cp THIRD_PARTY_NOTICES.md release/linux/THIRD_PARTY_NOTICES.txt
           (cd release/linux && sha256sum *.AppImage *.deb *.rpm *.tar.gz > SHA256SUMS-linux.txt)
 
-      - name: Upload Linux release artifacts
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: linux-dist
+          path: |
             release/linux/*.AppImage
             release/linux/*.deb
             release/linux/*.rpm
@@ -115,4 +117,19 @@ jobs:
             release/linux/SHA256SUMS-linux.txt
             release/linux/README.txt
             release/linux/THIRD_PARTY_NOTICES.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [windows-release, linux-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+
+      - name: Publish combined Windows + Linux release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-all/**/*
           generate_release_notes: true
