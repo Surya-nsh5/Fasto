@@ -73,7 +73,8 @@ async function launchFasto(userDataDir, debugPort) {
     ...process.env,
     FASTO_USER_DATA: userDataDir,
     FASTO_E2E_HIDE_WINDOW: '1',
-    FASTO_E2E_INTERFACES: 'net-a=127.0.0.1=127.0.0.0/8=ethernet=eth0',
+    FASTO_E2E_INTERFACES:
+      'net-a=127.0.0.1=127.0.0.0/8=wifi=wlan0,net-b=127.0.0.1=127.0.0.0/8=ethernet=eth0',
     FASTO_E2E_STREAMS: '4',
     FASTO_E2E_RETRY_BASE_MS: '150'
   }
@@ -147,7 +148,13 @@ async function main() {
 
   // Build zip using our native ArchiveEngine via koffi before starting HTTP server
   const koffi = (await import('koffi')).default
-  const lib = koffi.load(join(ROOT, 'resources', 'native', 'fasto_archive.dll'))
+  const libFile =
+    process.platform === 'win32'
+      ? 'fasto_archive.dll'
+      : process.platform === 'darwin'
+        ? 'libfasto_archive.dylib'
+        : 'libfasto_archive.so'
+  const lib = koffi.load(join(ROOT, 'resources', 'native', libFile))
   const packFn = lib.func('void* fasto_archive_pack(const char* req, void* prog)')
   const freeFn = lib.func('void fasto_archive_free_string(void* ptr)')
   const ptr = packFn(
@@ -201,6 +208,38 @@ async function main() {
         ETag: '"fasto-zip-v1"'
       })
       res.end(zipBytes)
+      return
+    }
+
+    if (urlPath === '/no-range-405.bin') {
+      const payload = Buffer.from('single-stream-no-range-405-ok')
+      if (req.headers.range) {
+        res.writeHead(405, { 'Content-Type': 'text/plain' })
+        res.end('Range not allowed')
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': payload.length,
+        ETag: '"no-range-405-v1"'
+      })
+      res.end(payload)
+      return
+    }
+
+    if (urlPath === '/range-refused-403.bin') {
+      const payload = Buffer.from('auto-downgraded-from-multi-range-403-ok')
+      if (req.headers.range) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' })
+        res.end('Multi-range forbidden')
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': payload.length,
+        ETag: '"range-refused-403-v1"'
+      })
+      res.end(payload)
       return
     }
 
@@ -517,6 +556,60 @@ async function main() {
     }
     assert.equal(existsSync(join(batchOut, 'part-000.bin')), true)
     assert.equal(existsSync(join(batchOut, `part-${fileCount - 1}.bin`)), true)
+
+    console.log('[8/8] Verifying single-connection fallback & Wi-Fi/LAN notice...')
+    const probe405 = await app.cdp.eval(
+      `window.fasto.probeUrl(${JSON.stringify(`${baseUrl}/no-range-405.bin`)})`
+    )
+    assert.equal(probe405.kind, 'http')
+    assert.equal(probe405.supportsRanges, false)
+    assert.equal(probe405.totalBytes, Buffer.from('single-stream-no-range-405-ok').length)
+
+    const noRangeId = await app.cdp.eval(`
+      window.fasto.startDownload({
+        kind: 'http',
+        url: ${JSON.stringify(`${baseUrl}/no-range-405.bin`)},
+        destinationDir: ${JSON.stringify(dlDir)},
+        suggestedFileName: 'no-range-405.bin',
+        totalBytes: ${Buffer.from('single-stream-no-range-405-ok').length},
+        supportsRanges: false,
+        interfaceIds: ['net-a', 'net-b'],
+        etag: null,
+        lastModified: null
+      })
+    `)
+    const noRangeHist = await waitFor(async () => {
+      const hist = await app.cdp.eval('window.fasto.listHistory()')
+      return hist.find((h) => h.id === noRangeId)
+    })
+    assert.ok(noRangeHist, 'Single-stream 405-fallback download should finish')
+    assert.equal(
+      readFileSync(join(dlDir, 'no-range-405.bin'), 'utf8'),
+      'single-stream-no-range-405-ok'
+    )
+
+    const downgradeId = await app.cdp.eval(`
+      window.fasto.startDownload({
+        kind: 'http',
+        url: ${JSON.stringify(`${baseUrl}/range-refused-403.bin`)},
+        destinationDir: ${JSON.stringify(dlDir)},
+        suggestedFileName: 'range-refused-403.bin',
+        totalBytes: ${Buffer.from('auto-downgraded-from-multi-range-403-ok').length},
+        supportsRanges: true,
+        interfaceIds: ['net-a', 'net-b'],
+        etag: null,
+        lastModified: null
+      })
+    `)
+    const downgradeHist = await waitFor(async () => {
+      const hist = await app.cdp.eval('window.fasto.listHistory()')
+      return hist.find((h) => h.id === downgradeId)
+    }, 15_000)
+    assert.ok(downgradeHist, 'Download downgraded from multi-Range 403 should succeed')
+    assert.equal(
+      readFileSync(join(dlDir, 'range-refused-403.bin'), 'utf8'),
+      'auto-downgraded-from-multi-range-403-ok'
+    )
     console.log('ALL FASTO ELECTRON E2E INTEGRATION CHECKS PASSED!')
   } catch (err) {
     console.error('INTEGRATION TEST ERROR:', err)
