@@ -257,9 +257,10 @@ describe('FASTO Native Archive Engine (in-process koffi)', () => {
   })
 
   it('pauses a multi-file ZIP extraction and resumes with continuous byte progress', async () => {
-    const entries = Array.from({ length: 400 }, (_, i) => ({
-      name: `batch/sub-${i % 5}/file-${String(i).padStart(3, '0')}.bin`,
-      data: Buffer.alloc(64 * 1024, (i % 251) + 1)
+    const sampleBufs = Array.from({ length: 5 }, (_, k) => Buffer.alloc(64 * 1024, k + 1))
+    const entries = Array.from({ length: 1400 }, (_, i) => ({
+      name: `batch/sub-${i % 10}/file-${String(i).padStart(4, '0')}.bin`,
+      data: sampleBufs[i % sampleBufs.length]
     }))
     const zipPath = join(workDir, 'pause-resume.zip')
     writeFileSync(zipPath, storedZip(entries))
@@ -305,16 +306,17 @@ describe('FASTO Native Archive Engine (in-process koffi)', () => {
     assert.equal(secondRun.totalBytes, firstRun.totalBytes)
     assert.equal(secondRun.processedBytes, firstRun.totalBytes)
     assert.equal(existsSync(`${zipPath}.fasto`), false, 'journal cleaned up on completion')
-    for (const sampleIdx of [0, 150, 399]) {
+    for (const sampleIdx of [0, 500, 1399]) {
       const sample = entries[sampleIdx]
       assert.deepEqual(readFileSync(join(out, sample.name)), sample.data)
     }
   })
 
   it('restores a paused in-place ZIP archive back into a valid complete archive', async () => {
-    const entries = Array.from({ length: 300 }, (_, i) => ({
-      name: `restore-set/item-${String(i).padStart(3, '0')}.dat`,
-      data: Buffer.alloc(64 * 1024, (i % 199) + 1)
+    const sampleBufs = Array.from({ length: 5 }, (_, k) => Buffer.alloc(64 * 1024, k + 11))
+    const entries = Array.from({ length: 1200 }, (_, i) => ({
+      name: `restore-set/item-${String(i).padStart(4, '0')}.dat`,
+      data: sampleBufs[i % sampleBufs.length]
     }))
     const zipPath = join(workDir, 'restore-inplace.zip')
     writeFileSync(zipPath, storedZip(entries))

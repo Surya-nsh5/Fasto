@@ -2,6 +2,14 @@
 
 All notable changes to **FASTO** are documented in this file.
 
+## [1.2.3] - 2026-12-15
+
+### Fixed
+
+- **Test Determinism & Release Packaging**:
+  - Made archive pause/resume and restore unit tests deterministic against fast NVMe SSD runners (`tests/archiveEngine.test.mts`).
+  - Published unified Windows (`fasto.exe`, `fasto-setup.exe`) and Linux (`AppImage`, `.deb`, `.rpm`, `.tar.gz`) release builds.
+
 ## [1.2.2] - 2026-12-15
 
 ### Fixed
