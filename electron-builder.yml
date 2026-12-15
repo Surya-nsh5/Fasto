@@ -89,18 +89,25 @@ mac:
 dmg:
   artifactName: ${name}-${version}-${arch}.${ext}
 linux:
+  executableName: fasto
+  icon: build/icon.png
   target:
     - target: AppImage
-      arch: [x64, arm64]
+      arch: [x64]
     - target: deb
-      arch: [x64, arm64]
+      arch: [x64]
     - target: rpm
-      arch: [x64, arm64]
+      arch: [x64]
     - target: tar.gz
-      arch: [x64, arm64]
+      arch: [x64]
   artifactName: ${name}-${version}-${arch}.${ext}
   maintainer: FASTO Contributors
   category: Utility
+  desktop:
+    entry:
+      Name: FASTO
+      Comment: Unified Download Manager and Archive Manager
+      Categories: Utility;Network;
   mimeTypes:
     [
       x-scheme-handler/magnet,

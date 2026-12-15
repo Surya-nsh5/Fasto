@@ -41,7 +41,7 @@ jobs:
           FASTO_TIMESTAMP_URL: http://timestamp.digicert.com
         run: npm run build:win
 
-      - name: Prepare checksums
+      - name: Prepare Windows checksums
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release\windows | Out-Null
@@ -50,7 +50,7 @@ jobs:
           Copy-Item THIRD_PARTY_NOTICES.md release\windows\THIRD_PARTY_NOTICES.txt -Force
           Get-FileHash release\windows\fasto.exe, release\windows\fasto-setup.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } | Set-Content release\windows\SHA256SUMS.txt -Encoding ascii
 
-      - name: Publish GitHub Release
+      - name: Upload Windows artifacts
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
@@ -60,4 +60,59 @@ jobs:
             release/windows/SHA256SUMS.txt
             release/windows/README.txt
             release/windows/THIRD_PARTY_NOTICES.txt
+          generate_release_notes: true
+
+  linux-release:
+    name: Build Linux (AppImage, DEB, RPM, tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config rpm libfuse2 desktop-file-utils
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build native archive core & run checks
+        run: |
+          rm -f resources/native/fasto_archive.dll
+          npm run build:native
+          npm run format:check
+          npm run lint
+          npm run typecheck
+          npm run test:unit
+
+      - name: Build Linux packages
+        run: npm run build:linux
+
+      - name: Prepare Linux checksums
+        run: |
+          mkdir -p release/linux
+          cp dist/*.AppImage dist/*.deb dist/*.rpm dist/*.tar.gz release/linux/
+          cp THIRD_PARTY_NOTICES.md release/linux/THIRD_PARTY_NOTICES.txt
+          (cd release/linux && sha256sum *.AppImage *.deb *.rpm *.tar.gz > SHA256SUMS-linux.txt)
+
+      - name: Upload Linux release artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/linux/*.AppImage
+            release/linux/*.deb
+            release/linux/*.rpm
+            release/linux/*.tar.gz
+            release/linux/SHA256SUMS-linux.txt
+            release/linux/README.txt
+            release/linux/THIRD_PARTY_NOTICES.txt
           generate_release_notes: true
