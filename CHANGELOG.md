@@ -2,6 +2,14 @@
 
 All notable changes to **FASTO** are documented in this file.
 
+## [1.2.2] - 2026-12-15
+
+### Fixed
+
+- **Cross-Platform CI Release Automation**:
+  - Passed `--publish never` in `build:win` and `build:linux` so tagged GitHub Actions builds never attempt implicit `GH_TOKEN` publishing before `publish-release` collects both Windows and Linux packages.
+  - Added explicit `CARGO_BUILD_TARGET` (`x86_64-pc-windows-gnu`) resolution in `scripts/build-native.mjs` and separated CI build/packaging steps (`AppImage`, `deb`, `rpm`, `tar.gz`) cleanly.
+
 ## [1.2.1] - 2026-12-15
 
 ### Fixed

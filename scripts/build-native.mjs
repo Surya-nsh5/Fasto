@@ -67,7 +67,10 @@ execFileSync(executable, cargoArgs, {
   stdio: 'inherit'
 })
 
-const builtPath = join(crateDir, 'target', 'release', platformLibName)
+const targetTriple = env.CARGO_BUILD_TARGET?.trim()
+const builtPath = targetTriple
+  ? join(crateDir, 'target', targetTriple, 'release', platformLibName)
+  : join(crateDir, 'target', 'release', platformLibName)
 if (!existsSync(builtPath)) {
   throw new Error(`Expected native archive library not found at ${builtPath}`)
 }
