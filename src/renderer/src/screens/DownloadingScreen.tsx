@@ -1,5 +1,5 @@
 import { SPEED_HISTORY_SECONDS, type DownloadState } from '@shared/types'
-import { AlertTriangle, Folder } from 'lucide-react'
+import { AlertTriangle, Folder, Info } from 'lucide-react'
 import { memo, useEffect, useState } from 'react'
 import { BlockGrid } from '../components/BlockGrid'
 import { ColorBadge } from '../components/ColorBadge'
@@ -293,6 +293,17 @@ export const DownloadingScreen = memo(function DownloadingScreen({
   return (
     <div className="flex h-full flex-col bg-background">
       <DetailHeader download={download} />
+      {download.kind === 'http' && download.networkNotice && (
+        <div
+          role="status"
+          className="flex items-center gap-2 border-b-[0.5px] border-border bg-blue-500/8 px-5 py-2 text-[12.5px] text-foreground"
+        >
+          <Info aria-hidden className="size-3.5 shrink-0 text-blue-500" />
+          <span>
+            <strong>Notice:</strong> {download.networkNotice}
+          </span>
+        </div>
+      )}
       {isQueued && !scheduleWindow.allowed && (
         <div className="border-b-[0.5px] border-border px-5 py-3 text-[13px] text-muted-foreground">
           {scheduleMessage}

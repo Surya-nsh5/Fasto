@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FolderOpen,
   Globe,
+  Info,
   Lock,
   Pencil,
   SlidersHorizontal,
@@ -917,8 +918,61 @@ function NewDownloadForm({ onDone }: { onDone: () => void }): React.JSX.Element 
           </div>
         )}
         {isSingleStreamOnly && selectedInterfaceIds.length === 1 && interfaces.length > 1 && (
-          <div className="text-[12.5px] text-muted-foreground">
-            This download uses one connection on one network.
+          <div
+            role="status"
+            className="flex flex-col gap-2 rounded-lg border border-blue-500/30 bg-blue-500/8 px-3 py-2.5 text-[12.5px] leading-snug text-foreground"
+          >
+            <div className="flex items-start gap-2">
+              <Info className="mt-0.5 size-4 shrink-0 text-blue-500" />
+              <span>
+                <strong>Notice:</strong> This link does not support combining multiple networks
+                (Wi-Fi &amp; LAN){' '}
+                {ready?.supportsRanges ? '(file size is unknown)' : '(server lacks Range support)'}.
+                You can still download it normally using 1 connection on{' '}
+                <strong>
+                  {(() => {
+                    const active = interfaces.find((i) => i.id === selectedInterfaceIds[0])
+                    return active
+                      ? networkVisual(active.id, active.kind, active.displayName).name
+                      : 'one network'
+                  })()}
+                </strong>
+                .
+              </span>
+            </div>
+            {availableIds.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                <span className="text-[11.5px] text-muted-foreground">Download via:</span>
+                {availableIds.map((id) => {
+                  const iface = interfaces.find((item) => item.id === id)
+                  if (!iface) return null
+                  const visual = networkVisual(iface.id, iface.kind, iface.displayName)
+                  const active = selectedInterfaceIds[0] === iface.id
+                  return (
+                    <button
+                      key={iface.id}
+                      type="button"
+                      onClick={() => handleToggleInterface(iface.id)}
+                      className={cn(
+                        'inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[11.5px] transition-colors',
+                        active
+                          ? 'border-transparent font-medium text-foreground'
+                          : 'border-border text-muted-foreground hover:text-foreground'
+                      )}
+                      style={
+                        active ? { background: visual.bg, borderColor: visual.border } : undefined
+                      }
+                    >
+                      <span
+                        className="size-1.5 rounded-full"
+                        style={{ background: visual.solid }}
+                      />
+                      {visual.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>
