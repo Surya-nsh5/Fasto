@@ -25,22 +25,38 @@ const cargoBin =
 const executable = existsSync(cargoBin) ? cargoBin : 'cargo'
 
 const env = { ...process.env }
+const rustcBin =
+  process.platform === 'win32' && !process.env.PATH?.includes('.cargo\\bin')
+    ? join(process.env.USERPROFILE || '', '.cargo', 'bin', 'rustc.exe')
+    : 'rustc'
+let isWindowsGnu = false
 if (process.platform === 'win32') {
-  const pkgRoot = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Packages')
-  if (existsSync(pkgRoot)) {
-    for (const dir of readdirSync(pkgRoot)) {
-      if (dir.startsWith('BrechtSanders.WinLibs')) {
-        const candidate = join(pkgRoot, dir, 'mingw64', 'bin')
-        if (existsSync(join(candidate, 'gcc.exe'))) {
-          env.PATH = `${candidate};${env.PATH || ''}`
-          break
+  try {
+    const rustcInfo = execFileSync(existsSync(rustcBin) ? rustcBin : 'rustc', ['-vV'], {
+      encoding: 'utf8'
+    })
+    isWindowsGnu =
+      /host:\s*\S*windows-gnu/i.test(rustcInfo) || /windows-gnu/i.test(env.CARGO_BUILD_TARGET || '')
+  } catch {
+    isWindowsGnu = false
+  }
+  if (isWindowsGnu) {
+    const pkgRoot = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Packages')
+    if (existsSync(pkgRoot)) {
+      for (const dir of readdirSync(pkgRoot)) {
+        if (dir.startsWith('BrechtSanders.WinLibs')) {
+          const candidate = join(pkgRoot, dir, 'mingw64', 'bin')
+          if (existsSync(join(candidate, 'gcc.exe'))) {
+            env.PATH = `${candidate};${env.PATH || ''}`
+            break
+          }
         }
       }
     }
-  }
-  if (!env.RUSTFLAGS) {
-    env.RUSTFLAGS =
-      '-C link-arg=-Wl,--allow-multiple-definition -C link-arg=-static-libgcc -C link-arg=-static-libstdc++ -C link-arg=-Wl,-Bstatic -C link-arg=-lpthread -C link-arg=-Wl,-Bdynamic'
+    if (!env.RUSTFLAGS) {
+      env.RUSTFLAGS =
+        '-C link-arg=-Wl,--allow-multiple-definition -C link-arg=-static-libgcc -C link-arg=-static-libstdc++ -C link-arg=-Wl,-Bstatic -C link-arg=-lpthread -C link-arg=-Wl,-Bdynamic'
+    }
   }
 }
 
